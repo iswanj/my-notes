@@ -1,0 +1,93 @@
+# Software factory configuration.
+# Change model ids after checking GET https://api.cursor.com/v1/models
+# with your Cursor API key. Omit a gate to fall back to models.default.
+
+project:
+  type: web # web | mobile
+  qaRunner: playwright # playwright | maestro
+  githubRepo: iswanj/my-notes
+  defaultBranch: main
+  specDir: docs/specs
+
+concurrency:
+  maxAgents: 3
+
+models:
+  default:
+    id: composer-2.5
+  gates:
+    spec-writing:
+      id: composer-2.5
+    spec-review:
+      id: composer-2.5
+    coding:
+      id: composer-2.5
+    code-review:
+      id: composer-2.5
+    addressing-review:
+      id: composer-2.5
+    qa:
+      id: composer-2.5
+    qa-failed:
+      id: composer-2.5
+    skill-improve:
+      id: composer-2.5
+
+skills:
+  root: .cursor/skills
+  autoImprove:
+    enabled: true
+    gate: skill-improve
+    maxOpenPrs: 1
+    triggerOn:
+      - addressing-review
+      - qa-failed
+      - ready-to-deploy
+      - deployed
+  byState:
+    take: []
+    spec-writing:
+      - factory-write-spec
+      - factory-github
+    spec-review:
+      - factory-review-pr
+      - factory-github
+    coding:
+      - factory-implement
+      - factory-github
+    coding-ui:
+      - factory-implement
+      - factory-ui-implement
+      - factory-github
+    code-review:
+      - factory-review-pr
+      - factory-github
+    addressing-review:
+      - factory-address-review
+      - factory-github
+    qa:
+      - factory-qa
+      - factory-github
+    qa-failed:
+      - factory-implement
+      - factory-github
+    ready-to-deploy: []
+    deployed: []
+    skill-improve:
+      - factory-improve-skills
+      - factory-github
+
+labels:
+  intake: factory
+  ui: factory:ui
+  take: factory:take
+  specWriting: factory:spec-writing
+  specReview: factory:spec-review
+  coding: factory:coding
+  codeReview: factory:code-review
+  addressingReview: factory:addressing-review
+  qa: factory:qa
+  qaFailed: factory:qa-failed
+  readyToDeploy: factory:ready-to-deploy
+  deployed: factory:deployed
+  skillImprove: factory:skill-improve
