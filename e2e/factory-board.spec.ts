@@ -2,7 +2,10 @@ import { expect, test } from "@playwright/test";
 
 test("home page still renders", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /edit the/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+  await expect(
+    page.getByRole("banner").getByRole("button", { name: "New Note" }),
+  ).toBeVisible();
 });
 
 test("factory board loads", async ({ page }) => {
