@@ -1,0 +1,33 @@
+name: Factory deploy comment
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+  actions: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start manual production deploy from /deploy
+        env:
+          FACTORY_GITHUB_TOKEN: ${{ secrets.FACTORY_GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_GITHUB_REPO: ${{ github.repository }}
+          FACTORY_COMMENT_BODY: ${{ github.event.comment.body }}
+          FACTORY_COMMENT_ISSUE: ${{ github.event.issue.number }}
+          FACTORY_COMMENT_IS_PULL: ${{ github.event.issue.pull_request && '1' || '0' }}
+          FACTORY_COMMENT_AUTHOR_ASSOCIATION: ${{ github.event.comment.author_association }}
+        run: pnpm factory:deploy-comment

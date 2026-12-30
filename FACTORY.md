@@ -42,7 +42,7 @@ Open `/factory`. Set `FACTORY_GITHUB_TOKEN` to load issues. Set `FACTORY_DASHBOA
 
 Each pull request on a card shows **Lint** and **Unit tests** with status `running`, `passed`, or `failed`. After merge, a **Ready to deploy** card shows **Deploy to Vercel**, which starts the manual Deploy Vercel workflow.
 
-GitHub pull requests cannot host a custom deploy button. After QA passes, the orchestrator comments on the merged code PR and the factory issue with **Run Deploy Vercel**, a link to the manual workflow page.
+GitHub pull requests cannot host a custom deploy button. After QA passes, the orchestrator comments on the merged code PR and the factory issue. Comment `/deploy` on that merged PR or the issue to start Deploy Vercel on `main`.
 
 ## Deploy
 
@@ -88,7 +88,7 @@ Use one of these after the commit you want is on `main`:
    ```
 
 3. Factory board: on a **Ready to deploy** card, click **Deploy to Vercel**.
-4. Merged code PR or factory issue: after QA passes, open the **Ready to deploy** comment and click **Run Deploy Vercel**. On the workflow page, click **Run workflow**, choose `main`, then **Run workflow** again.
+4. Merged code PR or factory issue: after QA passes, comment `/deploy`. That one comment starts the Deploy Vercel workflow on `main`.
 5. Vercel dashboard: open the project **Deployments** page and **Redeploy** the current production deployment if you only need to republish that same build. After automatic production Git deploys are off, a new commit on `main` is shipped by running **Deploy Vercel**. Instant Rollback of an earlier production deployment still works from the Vercel dashboard.
 
 The workflow runs `vercel pull --yes --environment=production`, `vercel build --prod`, and `vercel deploy --prebuilt --prod`. It only deploys from `main`.
@@ -97,7 +97,7 @@ The workflow runs `vercel pull --yes --environment=production`, `vercel build --
 
 The orchestrator launches Cloud Agents with `openAsCursorGithubApp: true`, so Cursor opens factory PRs as `cursor[bot]` instead of the API-key owner. Spec, implementation, and skill PR titles start with the launching role in brackets, for example `[lead-spec] spec(#4): basic note-taking MVP`.
 
-QA Cloud Agent VMs do not receive `FACTORY_GITHUB_TOKEN` or `GITHUB_TOKEN`, so the QA agent often cannot comment on the issue. After the QA agent finishes, the orchestrator reads the agent result. If it contains `<!-- factory-qa: pass -->` or `<!-- factory-qa: fail -->`, the orchestrator posts that report on the issue with the workflow token, including a video or artifact link when QA produced one. A pass marker then moves the issue to `factory:ready-to-deploy`. The orchestrator then comments on the merged code PR and the issue with a **Run Deploy Vercel** link. Production still deploys only when someone runs Deploy Vercel.
+QA Cloud Agent VMs do not receive `FACTORY_GITHUB_TOKEN` or `GITHUB_TOKEN`, so the QA agent often cannot comment on the issue. After the QA agent finishes, the orchestrator reads the agent result. If it contains `<!-- factory-qa: pass -->` or `<!-- factory-qa: fail -->`, the orchestrator posts that report on the issue with the workflow token, including a video or artifact link when QA produced one. A pass marker then moves the issue to `factory:ready-to-deploy`. The orchestrator then comments on the merged code PR and the issue. Comment `/deploy` there to start Deploy Vercel. Production still deploys only when someone runs that workflow.
 
 Factory PR bodies must include `Factory-Issue: #<number>` and `Refs #<number>`. Do not use `Resolves`, `Fixes`, `Closes`, or other GitHub closing keywords. Those keywords close the issue on merge, and QA cannot start while the issue is closed. The orchestrator reopens a factory issue that closed too early, then closes it only after QA passes and the card reaches Ready to deploy.
 

@@ -11,7 +11,8 @@
     "test:e2e": "playwright test",
     "factory:orchestrate": "tsx scripts/factory/orchestrate.ts",
     "factory:labels": "tsx scripts/factory/ensure-labels.ts",
-    "factory:mark-deployed": "tsx scripts/factory/mark-deployed.ts"
+    "factory:mark-deployed": "tsx scripts/factory/mark-deployed.ts",
+    "factory:deploy-comment": "tsx scripts/factory/deploy-comment.ts"
   },
   "dependencies": {
     "dexie": "^4.4.7",
