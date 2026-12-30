@@ -14,7 +14,7 @@ This repo runs a GitHub-issue factory. Label an issue `factory` to put it on the
 | `factory:addressing-review` | In Progress | Authoring agent fixing review comments |
 | `factory:qa` | QA | QA agent testing with Playwright |
 | `factory:qa-failed` | In Progress | Engineer fixing QA findings |
-| `factory:ready-to-deploy` | Ready to deploy | QA passed; merge to `main` deploys on Vercel |
+| `factory:ready-to-deploy` | Ready to deploy | Waiting for manual Vercel deploy |
 | `factory:deployed` | Done | Production deploy finished |
 
 Optional label `factory:ui` routes implementation to the UI engineer.
@@ -42,9 +42,51 @@ Open `/factory`. Set `FACTORY_GITHUB_TOKEN` to load issues. Set `FACTORY_DASHBOA
 
 ## Deploy
 
-A merge to `main` deploys automatically on Vercel. You can also deploy from the Vercel dashboard.
+Production does not deploy on merge. You deploy manually.
 
-GitHub Actions runs lint and unit tests only. Production deploys are handled by Vercel, not a GitHub workflow.
+GitHub Actions CI still runs lint and unit tests only. Production deploys run from the **Deploy Vercel** workflow on `main`.
+
+### One-time setup
+
+1. Turn off Vercel automatic production deploys so a merge to `main` does not ship itself:
+   - Open the project on [Vercel](https://vercel.com/dashboard).
+   - Go to **Settings → Build and Deployment**.
+   - Under **Ignored Build Step**, choose **Only build pre-production**. Preview builds still run. Production Git builds are skipped.
+   - Alternative: add this to `vercel.json` so Git never deploys `main`:
+
+     ```json
+     {
+       "git": {
+         "deploymentEnabled": {
+           "main": false
+         }
+       }
+     }
+     ```
+
+2. Create a Vercel access token at [vercel.com/account/tokens](https://vercel.com/account/tokens).
+3. Copy `orgId` and `projectId` from `.vercel/project.json` after `vercel link`, or from the Vercel project settings.
+4. In GitHub, open **Settings → Secrets and variables → Actions** and add:
+   - `VERCEL_TOKEN`
+   - `VERCEL_ORG_ID`
+   - `VERCEL_PROJECT_ID`
+5. Give `FACTORY_GITHUB_TOKEN` **Actions** permission as well as issues and pull requests, so the factory board can start the workflow.
+
+### Run a production deploy
+
+Use one of these after the commit you want is on `main`:
+
+1. GitHub Actions: open **Actions → Deploy Vercel → Run workflow**, choose branch `main`, then **Run workflow**.
+2. CLI:
+
+   ```bash
+   gh workflow run deploy-vercel.yml --ref main
+   ```
+
+3. Factory board: on a **Ready to deploy** card, click **Deploy to Vercel**.
+4. Vercel dashboard: open the project **Deployments** page and **Redeploy** the current production deployment if you only need to republish that same build. After automatic production Git deploys are off, a new commit on `main` is shipped by running **Deploy Vercel**. Instant Rollback of an earlier production deployment still works from the Vercel dashboard.
+
+The workflow runs `vercel pull --yes --environment=production`, `vercel build --prod`, and `vercel deploy --prebuilt --prod`. It only deploys from `main`.
 
 ## Pull requests
 
@@ -53,7 +95,10 @@ The orchestrator launches Cloud Agents with `openAsCursorGithubApp: true`, so Cu
 ## Required secrets
 
 - `CURSOR_API_KEY`
-- `FACTORY_GITHUB_TOKEN` with issues and pull requests permissions
+- `FACTORY_GITHUB_TOKEN` with issues, pull requests, and actions permissions
+- `VERCEL_TOKEN`
+- `VERCEL_ORG_ID`
+- `VERCEL_PROJECT_ID`
 - `FACTORY_DASHBOARD_SECRET` for the deployed board
 
 ## First run
