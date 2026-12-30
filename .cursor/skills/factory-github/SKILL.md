@@ -18,9 +18,10 @@ Factory-Issue: #<number>
 - Spec branch: `factory/<issue>-spec`
 - Implementation branch: `factory/<issue>-impl`
 - Skill improvement branch: `factory/<issue>-skills`
-- Spec PR title: `spec(#<issue>): <short title>`
-- Implementation PR title: `feat(#<issue>): <short title>`
-- Skill PR title: `chore(#<issue>): improve factory skills`
+- Spec PR title: `[lead-spec] spec(#<issue>): <short title>`
+- Implementation PR title: `[software-engineer] feat(#<issue>): <short title>` or `[ui-engineer] feat(#<issue>): <short title>`
+- Skill PR title: `[lead-spec] chore(#<issue>): improve factory skills`
+- If another role opens a PR, start the title with that role in brackets, for example `[qa-engineer]` or `[lead-review]`, and keep the rest of the title useful.
 
 ## Rules
 

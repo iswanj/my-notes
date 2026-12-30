@@ -70,6 +70,7 @@ export async function createAgent(input: {
       ],
       autoCreatePR: input.autoCreatePR,
       workOnCurrentBranch: input.workOnCurrentBranch ?? Boolean(input.prUrl),
+      openAsCursorGithubApp: true,
       skipReviewerRequest: true,
     }),
   });

@@ -5,6 +5,7 @@ import {
   stateFromLabels,
 } from "./config";
 import { latestAgentRecord } from "./markers";
+import { findIssuePull } from "./pulls";
 import type { BoardCard } from "./types";
 
 type GitHubIssue = {
@@ -52,21 +53,6 @@ async function github<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-function findPull(pulls: GitHubPull[], issueNumber: number, kind: "spec" | "impl") {
-  return pulls.find((pull) => {
-    const body = pull.body ?? "";
-    const matchesIssue =
-      body.includes(`Factory-Issue: #${issueNumber}`) || pull.title.includes(`#${issueNumber}`);
-    if (!matchesIssue) {
-      return false;
-    }
-    if (kind === "spec") {
-      return pull.head.ref.includes("-spec") || pull.title.startsWith("spec(");
-    }
-    return pull.head.ref.includes("-impl") || pull.title.startsWith("feat(");
-  });
-}
-
 export async function loadBoard(): Promise<{
   cards: BoardCard[];
   error?: string;
@@ -102,8 +88,8 @@ export async function loadBoard(): Promise<{
         `/repos/${repo}/issues/${issue.number}/comments?per_page=100`,
       );
       const agent = latestAgentRecord(comments);
-      const specPr = findPull(pulls, issue.number, "spec");
-      const implPr = findPull(pulls, issue.number, "impl");
+      const specPr = findIssuePull(pulls, issue.number, "spec");
+      const implPr = findIssuePull(pulls, issue.number, "impl");
 
       cards.push({
         number: issue.number,

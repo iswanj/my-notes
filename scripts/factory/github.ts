@@ -1,3 +1,5 @@
+import { findIssuePull as matchIssuePull } from "../../src/lib/factory/pulls";
+
 type GitHubIssue = {
   number: number;
   title: string;
@@ -128,20 +130,7 @@ export function findIssuePull(
   issueNumber: number,
   kind: "spec" | "impl" | "skills",
 ) {
-  const marker = `Factory-Issue: #${issueNumber}`;
-  return pulls.find((pull) => {
-    const body = pull.body ?? "";
-    if (!body.includes(marker) && !pull.title.includes(`#${issueNumber}`)) {
-      return false;
-    }
-    if (kind === "spec") {
-      return pull.head.ref.includes("-spec") || pull.title.startsWith("spec(");
-    }
-    if (kind === "skills") {
-      return pull.head.ref.includes("-skills") || pull.title.startsWith("chore(");
-    }
-    return pull.head.ref.includes("-impl") || pull.title.startsWith("feat(");
-  });
+  return matchIssuePull(pulls, issueNumber, kind);
 }
 
 export function hasLeadReview(reviews: GitHubReview[]) {
