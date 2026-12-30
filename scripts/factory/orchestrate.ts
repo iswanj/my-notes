@@ -41,6 +41,7 @@ import {
   type GitHubPull,
 } from "./github";
 import { buildPrompt } from "./prompt";
+import { harvestFinishedQa } from "./qa-harvest";
 
 function repoUrl(config: FactoryConfig) {
   return `https://github.com/${config.project.githubRepo}`;
@@ -239,7 +240,17 @@ async function processIssue(
   const specMerged = findIssuePull(closedPulls, issue.number, "spec")?.merged_at;
   const implOpen = findIssuePull(openPulls, issue.number, "impl");
   const implMerged = latestMergedIssuePull(closedPulls, issue.number, "impl")?.merged_at;
-  const comments = await listComments(issue.number);
+  let comments = await listComments(issue.number);
+  if (!implOpen && implMerged) {
+    const harvested = await harvestFinishedQa({
+      issueNumber: issue.number,
+      comments,
+      latestImplMergedAt: implMerged,
+    });
+    if (harvested) {
+      comments = await listComments(issue.number);
+    }
+  }
   const latestQa = latestQaResult(comments);
   const qaPass = latestQa?.result === "pass";
   const implGate = implLoopGate({
@@ -352,7 +363,8 @@ async function processIssue(
       role: "qa-engineer",
       kind: "qa",
       autoCreatePR: false,
-      extra: "The implementation PR is merged. Test main against the spec and comment pass or fail on the issue.",
+      extra:
+        "The implementation PR is merged. Test main against the spec. Put <!-- factory-qa: pass --> or <!-- factory-qa: fail --> in your final result. Comment on the issue if you can. If commenting fails, the orchestrator will post your result. If you produced a video or other artifact, name its path in the final result.",
       activeCount,
     });
     return;

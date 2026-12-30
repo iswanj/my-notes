@@ -9,7 +9,9 @@ description: Verify a merged factory issue against its spec using Playwright for
 2. For `web`, run Playwright against the acceptance criteria in the merged spec.
 3. For `mobile`, run Maestro flows against the same criteria.
 4. Exercise the main path, empty states, and error states named in the spec.
-5. Comment findings on the GitHub issue:
+5. Put the pass or fail marker in your final result, even if GitHub commenting fails:
    - Pass: `<!-- factory-qa: pass -->`
    - Fail: `<!-- factory-qa: fail -->` plus repro steps
-6. Do not merge, deploy, close the issue, or change factory labels. The orchestrator closes the issue after QA passes.
+6. Try to comment those findings on the GitHub issue. If commenting returns 403, still finish with the marker in the final result. The orchestrator reads that result and posts the issue comment with the workflow token.
+7. If you produced a video or other artifact, name its path in the final result so the orchestrator can link it.
+8. Do not merge, deploy, close the issue, or change factory labels. The orchestrator closes the issue after QA passes.

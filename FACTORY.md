@@ -40,6 +40,8 @@ When `skills.autoImprove.enabled` is true, the factory launches a skill-improve 
 
 Open `/factory`. Set `FACTORY_GITHUB_TOKEN` to load issues. Set `FACTORY_DASHBOARD_SECRET` in production.
 
+Each pull request on a card shows **Lint** and **Unit tests** with status `running`, `passed`, or `failed`. After merge, a **Ready to deploy** card shows **Deploy to Vercel**, which starts the manual Deploy Vercel workflow.
+
 ## Deploy
 
 Production does not deploy on merge. You deploy manually.
@@ -70,7 +72,7 @@ GitHub Actions CI still runs lint and unit tests only. Production deploys run fr
    - `VERCEL_TOKEN`
    - `VERCEL_ORG_ID`
    - `VERCEL_PROJECT_ID`
-5. Give `FACTORY_GITHUB_TOKEN` **Actions** permission as well as issues and pull requests, so the factory board can start the workflow.
+5. Give `FACTORY_GITHUB_TOKEN` **Actions** and **Checks** permission as well as issues and pull requests, so the factory board can show CI status and start the workflow.
 
 ### Run a production deploy
 
@@ -92,12 +94,14 @@ The workflow runs `vercel pull --yes --environment=production`, `vercel build --
 
 The orchestrator launches Cloud Agents with `openAsCursorGithubApp: true`, so Cursor opens factory PRs as `cursor[bot]` instead of the API-key owner. Spec, implementation, and skill PR titles start with the launching role in brackets, for example `[lead-spec] spec(#4): basic note-taking MVP`.
 
+QA Cloud Agent VMs do not receive `FACTORY_GITHUB_TOKEN` or `GITHUB_TOKEN`, so the QA agent often cannot comment on the issue. After the QA agent finishes, the orchestrator reads the agent result. If it contains `<!-- factory-qa: pass -->` or `<!-- factory-qa: fail -->`, the orchestrator posts that report on the issue with the workflow token, including a video or artifact link when QA produced one. A pass marker then moves the issue to `factory:ready-to-deploy`. Production still deploys only when someone runs Deploy Vercel.
+
 Factory PR bodies must include `Factory-Issue: #<number>` and `Refs #<number>`. Do not use `Resolves`, `Fixes`, `Closes`, or other GitHub closing keywords. Those keywords close the issue on merge, and QA cannot start while the issue is closed. The orchestrator reopens a factory issue that closed too early, then closes it only after QA passes and the card reaches Ready to deploy.
 
 ## Required secrets
 
 - `CURSOR_API_KEY`
-- `FACTORY_GITHUB_TOKEN` with issues, pull requests, and actions permissions
+- `FACTORY_GITHUB_TOKEN` with issues, pull requests, checks, and actions permissions
 - `VERCEL_TOKEN`
 - `VERCEL_ORG_ID`
 - `VERCEL_PROJECT_ID`
