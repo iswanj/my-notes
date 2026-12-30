@@ -7,7 +7,7 @@ import { labelNames, listFactoryIssues, setIssueLabels } from "./github";
 
 async function main() {
   const config = loadFactoryConfig();
-  const issues = await listFactoryIssues(config.labels.intake);
+  const issues = await listFactoryIssues(config.labels.intake, "all");
   const ready = stateLabel(config, "ready-to-deploy");
   const deployed = stateLabel(config, "deployed");
   const stateLabels = new Set(STATE_LABELS_LIST(config));

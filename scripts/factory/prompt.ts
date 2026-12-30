@@ -49,6 +49,7 @@ export function buildPrompt(input: {
     "",
     "Also read `.factory/config.yml` and `.cursor/agents/` for your role.",
     "Do not merge pull requests. Do not change factory labels.",
+    `Reference the factory issue with \`Factory-Issue: #${input.issueNumber}\` and \`Refs #${input.issueNumber}\`. Do not use Resolves, Fixes, Closes, or other GitHub closing keywords in the pull request body or commit messages. The factory issue stays open until QA passes.`,
     titleInstruction,
     input.extra ?? "",
   ]

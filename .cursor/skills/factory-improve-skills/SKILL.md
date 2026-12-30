@@ -10,5 +10,5 @@ description: Improve factory skills from review comments, QA failures, and compl
 3. Update only the skill files that would have prevented a real miss or captured a repeated lesson.
 4. Keep each `SKILL.md` concise. Do not add product code in this gate.
 5. If no skill change is justified, comment that on the issue and stop.
-6. Otherwise open a skill-improvement PR using factory GitHub conventions.
+6. Otherwise open a skill-improvement PR using factory GitHub conventions. Reference the issue with `Refs #<number>`. Do not use Resolves, Fixes, or Closes.
 7. Do not merge the skill PR. A human reviews skill changes.
