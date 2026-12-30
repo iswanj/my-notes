@@ -9,6 +9,7 @@ description: Implement a factory issue from a merged spec, including tests. Use 
 2. Implement only the spec. Match existing Next.js App Router patterns.
 3. Read `node_modules/next/dist/docs/` before writing Next.js code.
 4. Add or update Playwright coverage for the acceptance criteria when the project type is web.
-5. Run lint and the relevant tests before opening or updating the PR.
-6. Open or update the implementation PR using factory GitHub conventions. Reference the issue with `Refs #<number>`. Do not use Resolves, Fixes, or Closes.
-7. If this is a QA failure, fix the reported issues and add a regression test.
+5. Run `pnpm lint`, `pnpm test`, and the full spec e2e file (e.g. `pnpm test:e2e`) before opening or updating the PR. Every numbered scenario in the spec test plan must pass locally.
+6. Open or update the implementation PR using factory GitHub conventions. The body must include `Factory-Issue: #<number>` and `Refs #<number>`. Never use `Resolves`, `Fixes`, `Closes`, or similar closing keywords — they close the issue before QA runs.
+7. If this is a QA failure, read the latest `<!-- factory-qa: fail -->` comment on the issue, fix the reported scenarios, and keep or extend the matching e2e test.
+8. When the spec requires focus after an action (e.g. **New Note** → title input), ensure the focused element is mounted in the same commit as the click handler: avoid deferring the editor list update with `startTransition` on create, and prefer a mount-time `useEffect` on the target input rather than `requestAnimationFrame` alone.

@@ -10,4 +10,5 @@ description: Implement factory UI work from a merged spec, including layout, int
 3. Cover loading, empty, and error states named in the spec.
 4. Keep interactive pieces in Client Components and data loading in Server Components.
 5. Check keyboard access, labels, and contrast for new controls.
-6. Verify the changed screens in the browser before opening or updating the PR.
+6. For focus moves after **New Note**, delete, or dialog close: focus from a mount effect on the target control once it is in the tree; do not assume `requestAnimationFrame` is enough if parent state updates are wrapped in `startTransition`.
+7. Verify the changed screens in the browser before opening or updating the PR.
