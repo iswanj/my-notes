@@ -9,6 +9,21 @@ type CursorAgent = {
   latestRunId?: string;
 };
 
+export type CursorRun = {
+  id: string;
+  agentId: string;
+  status: string;
+  createdAt?: string;
+  updatedAt?: string;
+  result?: string;
+};
+
+export type CursorArtifact = {
+  path: string;
+  sizeBytes?: number;
+  updatedAt?: string;
+};
+
 export function cursorApiKey() {
   const value = process.env.CURSOR_API_KEY?.trim();
   return value ? value : undefined;
@@ -43,6 +58,17 @@ async function cursor<T>(path: string, init?: RequestInit): Promise<T> {
 
 export async function getAgent(agentId: string) {
   return cursor<CursorAgent>(`/agents/${agentId}`);
+}
+
+export async function getRun(agentId: string, runId: string) {
+  return cursor<CursorRun>(`/agents/${agentId}/runs/${runId}`);
+}
+
+export async function listArtifacts(agentId: string) {
+  const payload = await cursor<{ items?: CursorArtifact[]; artifacts?: CursorArtifact[] }>(
+    `/agents/${agentId}/artifacts`,
+  );
+  return payload.items ?? payload.artifacts ?? [];
 }
 
 export async function createAgent(input: {

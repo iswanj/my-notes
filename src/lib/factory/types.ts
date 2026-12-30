@@ -77,6 +77,15 @@ export type FactoryAgentRecord = {
   kind: "work" | "review" | "qa" | "skill-improve";
 };
 
+export type PipelineStatus = "running" | "passed" | "failed";
+
+export type BoardPullPipeline = {
+  url: string;
+  label: string;
+  lint: PipelineStatus;
+  unitTests: PipelineStatus;
+};
+
 export type BoardCard = {
   number: number;
   title: string;
@@ -87,6 +96,8 @@ export type BoardCard = {
   labels: string[];
   specPrUrl?: string;
   implPrUrl?: string;
+  specPr?: BoardPullPipeline;
+  implPr?: BoardPullPipeline;
   agentId?: string;
   agentUrl?: string;
   model?: string;

@@ -1,5 +1,6 @@
 import { deployFactory } from "@/app/factory/actions";
-import type { BoardCard, FactoryColumn } from "@/lib/factory/types";
+import { pipelineStatusLabel } from "@/lib/factory/pipeline";
+import type { BoardCard, BoardPullPipeline, FactoryColumn, PipelineStatus } from "@/lib/factory/types";
 
 const COLUMNS: Array<{ id: FactoryColumn; title: string }> = [
   { id: "take", title: "Take" },
@@ -23,6 +24,42 @@ const STATE_LABEL: Record<BoardCard["state"], string> = {
   deployed: "Deployed",
 };
 
+const STATUS_CLASS: Record<PipelineStatus, string> = {
+  running: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
+  passed: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  failed: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
+};
+
+function PipelineRow({ pull }: { pull: BoardPullPipeline }) {
+  return (
+    <div className="mt-3 rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
+      <a className="text-xs font-medium hover:underline" href={pull.url} target="_blank" rel="noreferrer">
+        {pull.label}
+      </a>
+      <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
+        <div>
+          <dt className="text-zinc-500">Lint</dt>
+          <dd>
+            <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 ${STATUS_CLASS[pull.lint]}`}>
+              {pipelineStatusLabel(pull.lint)}
+            </span>
+          </dd>
+        </div>
+        <div>
+          <dt className="text-zinc-500">Unit tests</dt>
+          <dd>
+            <span
+              className={`mt-1 inline-flex rounded-full px-2 py-0.5 ${STATUS_CLASS[pull.unitTests]}`}
+            >
+              {pipelineStatusLabel(pull.unitTests)}
+            </span>
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
 function Card({ card }: { card: BoardCard }) {
   return (
     <article className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
@@ -37,23 +74,15 @@ function Card({ card }: { card: BoardCard }) {
         <p className="mt-1 text-xs text-zinc-500">Model: {card.model}</p>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-2 text-xs">
-        {card.specPrUrl ? (
-          <a className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-900" href={card.specPrUrl}>
-            Spec PR
-          </a>
-        ) : null}
-        {card.implPrUrl ? (
-          <a className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-900" href={card.implPrUrl}>
-            Code PR
-          </a>
-        ) : null}
         {card.agentUrl ? (
           <a className="rounded-full bg-zinc-100 px-2 py-1 dark:bg-zinc-900" href={card.agentUrl}>
             Agent
           </a>
         ) : null}
       </div>
-      {card.column === "ready-to-deploy" ? (
+      {card.specPr ? <PipelineRow pull={card.specPr} /> : null}
+      {card.implPr ? <PipelineRow pull={card.implPr} /> : null}
+      {card.state === "ready-to-deploy" ? (
         <form action={deployFactory} className="mt-4">
           <button
             className="w-full rounded-lg bg-zinc-950 px-3 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-950"
@@ -61,6 +90,9 @@ function Card({ card }: { card: BoardCard }) {
           >
             Deploy to Vercel
           </button>
+          <p className="mt-2 text-xs text-zinc-500">
+            Starts the manual Deploy Vercel workflow. Production does not deploy on merge.
+          </p>
         </form>
       ) : null}
     </article>

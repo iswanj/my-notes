@@ -90,6 +90,21 @@ export function labelNames(issue: GitHubIssue) {
   return issue.labels.map((label) => (typeof label === "string" ? label : label.name));
 }
 
+export async function getIssue(issueNumber: number) {
+  return github<GitHubIssue>(`/repos/${repo()}/issues/${issueNumber}`);
+}
+
+export async function getPull(pullNumber: number) {
+  return github<GitHubPull>(`/repos/${repo()}/pulls/${pullNumber}`);
+}
+
+export async function dispatchDeployWorkflow(ref: string) {
+  return github(`/repos/${repo()}/actions/workflows/deploy-vercel.yml/dispatches`, {
+    method: "POST",
+    body: JSON.stringify({ ref }),
+  });
+}
+
 export async function listFactoryIssues(
   intakeLabel: string,
   state: "open" | "closed" | "all" = "all",

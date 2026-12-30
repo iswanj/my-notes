@@ -5,8 +5,9 @@ import {
   stateFromLabels,
 } from "./config";
 import { latestAgentRecord } from "./markers";
+import { pipelineFromChecks, type GitHubCheckRun } from "./pipeline";
 import { findIssuePull } from "./pulls";
-import type { BoardCard } from "./types";
+import type { BoardCard, BoardPullPipeline } from "./types";
 
 type GitHubIssue = {
   number: number;
@@ -22,7 +23,7 @@ type GitHubPull = {
   title: string;
   body: string | null;
   html_url: string;
-  head: { ref: string };
+  head: { ref: string; sha: string };
 };
 
 type GitHubComment = { body: string };
@@ -53,6 +54,33 @@ async function github<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function loadPipeline(
+  repo: string,
+  pull: GitHubPull,
+  label: string,
+  cache: Map<string, GitHubCheckRun[]>,
+): Promise<BoardPullPipeline> {
+  const sha = pull.head.sha;
+  let checks = cache.get(sha);
+  if (!checks) {
+    try {
+      const payload = await github<{ check_runs: GitHubCheckRun[] }>(
+        `/repos/${repo}/commits/${sha}/check-runs?per_page=100&filter=latest`,
+      );
+      checks = payload.check_runs ?? [];
+    } catch {
+      checks = [];
+    }
+    cache.set(sha, checks);
+  }
+
+  return {
+    url: pull.html_url,
+    label,
+    ...pipelineFromChecks(checks),
+  };
+}
+
 export async function loadBoard(): Promise<{
   cards: BoardCard[];
   error?: string;
@@ -80,6 +108,7 @@ export async function loadBoard(): Promise<{
 
     const pulls = [...openPulls, ...closedPulls];
     const cards: BoardCard[] = [];
+    const checkCache = new Map<string, GitHubCheckRun[]>();
 
     for (const issue of issues.filter((item) => !item.pull_request)) {
       const labels = issue.labels.map((label) => label.name);
@@ -90,6 +119,12 @@ export async function loadBoard(): Promise<{
       const agent = latestAgentRecord(comments);
       const specPr = findIssuePull(pulls, issue.number, "spec");
       const implPr = findIssuePull(pulls, issue.number, "impl");
+      const specPipeline = specPr
+        ? await loadPipeline(repo, specPr, "Spec PR", checkCache)
+        : undefined;
+      const implPipeline = implPr
+        ? await loadPipeline(repo, implPr, "Code PR", checkCache)
+        : undefined;
 
       cards.push({
         number: issue.number,
@@ -101,6 +136,8 @@ export async function loadBoard(): Promise<{
         labels,
         specPrUrl: specPr?.html_url,
         implPrUrl: implPr?.html_url,
+        specPr: specPipeline,
+        implPr: implPipeline,
         agentId: agent?.agentId,
         agentUrl: agent?.agentId ? `https://cursor.com/agents/${agent.agentId}` : undefined,
         model: agent?.model,

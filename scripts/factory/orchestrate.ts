@@ -12,6 +12,7 @@ import {
   shouldProcessFactoryIssue,
   shouldReopenFactoryIssue,
 } from "../../src/lib/factory/issue-lifecycle";
+import { formatDeployPrompt, hasDeployPrompt } from "../../src/lib/factory/deploy-prompt";
 import { implLoopGate, latestQaResult } from "../../src/lib/factory/impl-gate";
 import { formatAgentComment, latestAgentRecord } from "../../src/lib/factory/markers";
 import type { FactoryAgentRecord, FactoryConfig, FactoryState } from "../../src/lib/factory/types";
@@ -41,6 +42,7 @@ import {
   type GitHubPull,
 } from "./github";
 import { buildPrompt } from "./prompt";
+import { harvestFinishedQa } from "./qa-harvest";
 
 function repoUrl(config: FactoryConfig) {
   return `https://github.com/${config.project.githubRepo}`;
@@ -171,6 +173,51 @@ async function launchOrResume(input: {
   return record;
 }
 
+async function maybePostDeployPrompt(
+  config: FactoryConfig,
+  issue: GitHubIssue,
+  closedPulls: GitHubPull[],
+) {
+  const implPull = latestMergedIssuePull(closedPulls, issue.number, "impl");
+  if (!implPull) {
+    return;
+  }
+
+  const prompt = {
+    issue: issue.number,
+    pull: implPull.number,
+  };
+  const [issueComments, pullComments] = await Promise.all([
+    listComments(issue.number),
+    listComments(implPull.number),
+  ]);
+  const postedOnIssue = hasDeployPrompt(issueComments, prompt);
+  const postedOnPull = hasDeployPrompt(pullComments, prompt);
+  if (postedOnIssue && postedOnPull) {
+    return;
+  }
+  if (isDryRun()) {
+    console.log(`#${issue.number}: dry-run deploy prompt for PR #${implPull.number}`);
+    return;
+  }
+
+  const body = formatDeployPrompt({
+    repo: config.project.githubRepo,
+    issue: issue.number,
+    pull: implPull.number,
+    pullUrl: implPull.html_url,
+  });
+  if (!postedOnPull) {
+    await addComment(implPull.number, body);
+  }
+  if (!postedOnIssue) {
+    await addComment(issue.number, body);
+  }
+  console.log(
+    `#${issue.number}: posted manual deploy prompt on PR #${implPull.number} and the issue`,
+  );
+}
+
 async function maybeImproveSkills(
   config: FactoryConfig,
   issue: GitHubIssue,
@@ -239,7 +286,17 @@ async function processIssue(
   const specMerged = findIssuePull(closedPulls, issue.number, "spec")?.merged_at;
   const implOpen = findIssuePull(openPulls, issue.number, "impl");
   const implMerged = latestMergedIssuePull(closedPulls, issue.number, "impl")?.merged_at;
-  const comments = await listComments(issue.number);
+  let comments = await listComments(issue.number);
+  if (!implOpen && implMerged) {
+    const harvested = await harvestFinishedQa({
+      issueNumber: issue.number,
+      comments,
+      latestImplMergedAt: implMerged,
+    });
+    if (harvested) {
+      comments = await listComments(issue.number);
+    }
+  }
   const latestQa = latestQaResult(comments);
   const qaPass = latestQa?.result === "pass";
   const implGate = implLoopGate({
@@ -310,6 +367,9 @@ async function processIssue(
       await moveState(config, issue, "ready-to-deploy");
       state = "ready-to-deploy";
     }
+    if (state === "ready-to-deploy") {
+      await maybePostDeployPrompt(config, issue, closedPulls);
+    }
     await maybeImproveSkills(config, issue, "ready-to-deploy", openPulls, closedPulls, activeCount);
     if (
       shouldCloseFactoryIssue({
@@ -352,7 +412,8 @@ async function processIssue(
       role: "qa-engineer",
       kind: "qa",
       autoCreatePR: false,
-      extra: "The implementation PR is merged. Test main against the spec and comment pass or fail on the issue.",
+      extra:
+        "The implementation PR is merged. Test main against the spec. Put <!-- factory-qa: pass --> or <!-- factory-qa: fail --> in your final result. Comment on the issue if you can. If commenting fails, the orchestrator will post your result. If you produced a video or other artifact, name its path in the final result.",
       activeCount,
     });
     return;
