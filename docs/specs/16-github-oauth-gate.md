@@ -164,6 +164,52 @@ Replace `isDashboardAuthorized()` with `requireAuthorizedSession()` (same allowl
 | `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` | OAuth app | same app or prod client |
 | Allowlist env | team logins | same |
 
+### Local development and QA (where to set env)
+
+Next.js reads env from the **repository root**. For local dev and manual QA:
+
+| File | Use |
+|------|-----|
+| **`.env.local`** | Real secrets on your machine (gitignored via `.env*` in `.gitignore`). **This is where you set Auth.js vars today.** |
+| **`.env.example`** | Committed template with empty/placeholder values (implementation PR should add `!.env.example` to `.gitignore` or equivalent so the file can be tracked). |
+
+**Required for interactive GitHub login (`pnpm dev`):**
+
+```bash
+# .env.local (do not commit)
+
+# Auth.js — https://authjs.dev/getting-started/deployment#environment-variables
+AUTH_SECRET=                          # openssl rand -base64 32
+AUTH_URL=http://localhost:3000        # must match the URL you open in the browser
+AUTH_GITHUB_ID=                         # GitHub OAuth App Client ID
+AUTH_GITHUB_SECRET=                   # GitHub OAuth App Client Secret
+
+# Allowlist (example; names TBD in implementation)
+AUTH_ALLOWED_GITHUB_LOGINS=iswanj
+```
+
+**GitHub OAuth app (local):**
+
+1. GitHub → **Settings** → **Developer settings** → **OAuth Apps** → **New OAuth App** (or edit an existing app).
+2. **Homepage URL:** `http://localhost:3000`
+3. **Authorization callback URL:** `http://localhost:3000/api/auth/callback/github`
+4. Copy **Client ID** → `AUTH_GITHUB_ID`, generate **Client secret** → `AUTH_GITHUB_SECRET`.
+
+Use the same callback path in production with `https://notes.iswanjumat.com` as the host (second callback URL on the same app, or a separate production OAuth app).
+
+**`AUTH_SECRET`:** Generate once per environment, e.g. `openssl rand -base64 32`. Never commit it.
+
+**`AUTH_URL`:** Must be the canonical origin users hit (local: `http://localhost:3000`; prod: `https://notes.iswanjumat.com`). Auth.js uses it for callbacks and CSRF.
+
+**Playwright / factory QA (no interactive GitHub):** The implementation should document passing env into the dev server started by `playwright.config.ts` `webServer.env` (today it forwards most `process.env`). Minimum for automated tests:
+
+- `AUTH_SECRET`, allowlist vars (same as dev).
+- `E2E_AUTH_SECRET` — shared secret for the test session endpoint (see **Test notes**); set in CI secrets or your shell when running `pnpm test:e2e` locally.
+
+`FACTORY_GITHUB_TOKEN` remains separate (factory board loads issues from GitHub API); it is unrelated to user login OAuth.
+
+**Production (Vercel):** **Project → Settings → Environment Variables** — same variable names, with production `AUTH_URL` and secrets. Do not set `E2E_AUTH_SECRET` in production.
+
 ### Security
 
 - Never expose `AUTH_GITHUB_SECRET` or `AUTH_SECRET` to the client bundle.
