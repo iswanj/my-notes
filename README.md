@@ -42,6 +42,30 @@ GitHub Actions runs those lint and unit test commands on pull requests and on `m
 
 ## Deploy on Vercel
 
-A merge to `main` deploys automatically on Vercel. You can also deploy from the [Vercel dashboard](https://vercel.com/dashboard).
+Production does not deploy on merge. You deploy manually.
+
+GitHub Actions CI runs lint and unit tests. Production deploys run from the **Deploy Vercel** workflow.
+
+### One-time setup
+
+1. Turn off Vercel automatic production deploys:
+   - Open the project on the [Vercel dashboard](https://vercel.com/dashboard).
+   - Go to **Settings → Build and Deployment**.
+   - Under **Ignored Build Step**, choose **Only build pre-production**.
+   - Alternative: set `"git": { "deploymentEnabled": { "main": false } }` in `vercel.json`.
+2. Create a token at [vercel.com/account/tokens](https://vercel.com/account/tokens).
+3. Copy `orgId` and `projectId` from `.vercel/project.json` after `vercel link`, or from the Vercel project settings.
+4. Add these GitHub Actions secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`.
+
+### Run a production deploy
+
+After the commit you want is on `main`:
+
+1. GitHub: **Actions → Deploy Vercel → Run workflow**, branch `main`.
+2. CLI: `gh workflow run deploy-vercel.yml --ref main`
+3. Factory board: **Deploy to Vercel** on a Ready to deploy card.
+4. Vercel dashboard: **Redeploy** the current production deployment to republish that same build. A new commit on `main` is shipped by running **Deploy Vercel**. Instant Rollback of an earlier production deployment still works from the Vercel dashboard.
+
+See [FACTORY.md](FACTORY.md) for factory board setup.
 
 Check out the [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
