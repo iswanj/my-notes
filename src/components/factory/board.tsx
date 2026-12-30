@@ -1,4 +1,3 @@
-import { deployFactory } from "@/app/factory/actions";
 import type { BoardCard, FactoryColumn } from "@/lib/factory/types";
 
 const COLUMNS: Array<{ id: FactoryColumn; title: string }> = [
@@ -53,16 +52,6 @@ function Card({ card }: { card: BoardCard }) {
           </a>
         ) : null}
       </div>
-      {card.column === "ready-to-deploy" ? (
-        <form action={deployFactory} className="mt-4">
-          <button
-            className="w-full rounded-lg bg-zinc-950 px-3 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-950"
-            type="submit"
-          >
-            Deploy to Vercel
-          </button>
-        </form>
-      ) : null}
     </article>
   );
 }

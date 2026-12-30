@@ -14,7 +14,7 @@ This repo runs a GitHub-issue factory. Label an issue `factory` to put it on the
 | `factory:addressing-review` | In Progress | Authoring agent fixing review comments |
 | `factory:qa` | QA | QA agent testing with Playwright |
 | `factory:qa-failed` | In Progress | Engineer fixing QA findings |
-| `factory:ready-to-deploy` | Ready to deploy | Waiting for manual Vercel deploy |
+| `factory:ready-to-deploy` | Ready to deploy | QA passed; merge to `main` deploys on Vercel |
 | `factory:deployed` | Done | Production deploy finished |
 
 Optional label `factory:ui` routes implementation to the UI engineer.
@@ -40,25 +40,16 @@ When `skills.autoImprove.enabled` is true, the factory launches a skill-improve 
 
 Open `/factory`. Set `FACTORY_GITHUB_TOKEN` to load issues. Set `FACTORY_DASHBOARD_SECRET` in production.
 
-## Manual deploy
+## Deploy
 
-Production deploy is manual:
+A merge to `main` deploys automatically on Vercel. You can also deploy from the Vercel dashboard.
 
-```bash
-gh workflow run deploy-vercel.yml --ref main
-```
-
-Or use **Deploy to Vercel** on a Ready to deploy card.
-
-Disable Vercel automatic production deploys so merges do not ship themselves.
+GitHub Actions runs lint and unit tests only. Production deploys are handled by Vercel, not a GitHub workflow.
 
 ## Required secrets
 
 - `CURSOR_API_KEY`
-- `FACTORY_GITHUB_TOKEN` with issues, pull requests, and actions permissions
-- `VERCEL_TOKEN`
-- `VERCEL_ORG_ID`
-- `VERCEL_PROJECT_ID`
+- `FACTORY_GITHUB_TOKEN` with issues and pull requests permissions
 - `FACTORY_DASHBOARD_SECRET` for the deployed board
 
 ## First run
@@ -74,6 +65,8 @@ Disable Vercel automatic production deploys so merges do not ship themselves.
 ```bash
 pnpm factory:orchestrate
 pnpm factory:labels
+pnpm lint
+pnpm test
 pnpm test:e2e
 ```
 
