@@ -31,14 +31,22 @@ export function NotesApp() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const newNoteButtonRef = useRef<HTMLButtonElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const [focusTitleNoteId, setFocusTitleNoteId] = useState<string | null>(null);
 
-  const refreshNotes = useCallback(async () => {
-    const list = await listNotes();
-    startTransition(() => {
-      setNotes(list);
-    });
-    return list;
-  }, []);
+  const refreshNotes = useCallback(
+    async (options?: { immediate?: boolean }) => {
+      const list = await listNotes();
+      if (options?.immediate) {
+        setNotes(list);
+      } else {
+        startTransition(() => {
+          setNotes(list);
+        });
+      }
+      return list;
+    },
+    [],
+  );
 
   useEffect(() => {
     void listNotes()
@@ -69,16 +77,12 @@ export function NotesApp() {
 
   const handleNewNote = useCallback(async () => {
     const created = await createNote();
-    const list = await refreshNotes();
-    setSelectedId(created.id);
-    if (!list.some((note) => note.id === created.id)) {
-      setSelectedId(list[0]?.id ?? created.id);
-    }
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        titleInputRef.current?.focus();
-      });
-    });
+    const list = await refreshNotes({ immediate: true });
+    const nextId = list.some((note) => note.id === created.id)
+      ? created.id
+      : (list[0]?.id ?? created.id);
+    setFocusTitleNoteId(nextId);
+    setSelectedId(nextId);
   }, [refreshNotes]);
 
   const handleConfirmDelete = useCallback(async () => {
@@ -149,8 +153,14 @@ export function NotesApp() {
               key={selectedNote.id}
               note={selectedNote}
               titleInputRef={titleInputRef}
+              focusTitleOnMount={focusTitleNoteId === selectedNote.id}
               onNoteSaved={handleNoteSaved}
               onRequestDelete={() => setDeleteOpen(true)}
+              onTitleFocused={() => {
+                if (focusTitleNoteId === selectedNote.id) {
+                  setFocusTitleNoteId(null);
+                }
+              }}
             />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-sm text-zinc-600 dark:text-zinc-400">

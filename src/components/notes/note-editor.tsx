@@ -8,6 +8,8 @@ import type { Note } from "@/lib/notes/types";
 type NoteEditorProps = {
   note: Note;
   titleInputRef?: React.RefObject<HTMLInputElement | null>;
+  focusTitleOnMount?: boolean;
+  onTitleFocused?: () => void;
   onNoteSaved: () => void;
   onRequestDelete: () => void;
 };
@@ -17,12 +19,22 @@ const SAVE_DEBOUNCE_MS = 400;
 export function NoteEditor({
   note,
   titleInputRef,
+  focusTitleOnMount = false,
+  onTitleFocused,
   onNoteSaved,
   onRequestDelete,
 }: NoteEditorProps) {
   const [title, setTitle] = useState(note.title);
   const [content, setContent] = useState(note.content);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!focusTitleOnMount) {
+      return;
+    }
+    titleInputRef?.current?.focus();
+    onTitleFocused?.();
+  }, [focusTitleOnMount, onTitleFocused, titleInputRef]);
 
   const scheduleSave = useCallback(
     (nextTitle: string, nextContent: string) => {
