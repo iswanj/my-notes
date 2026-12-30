@@ -6,7 +6,7 @@ description: Verify a merged factory issue against its spec using Playwright for
 # Factory QA
 
 1. Read `.factory/config.yml` and use `project.qaRunner`.
-2. For `web`, run Playwright against the acceptance criteria in the merged spec.
+2. For `web`, run the full Playwright file named in the spec test plan (e.g. `pnpm test:e2e`). Re-run scenarios that previously failed on timing or focus at least once before marking pass.
 3. For `mobile`, run Maestro flows against the same criteria.
 4. Exercise the main path, empty states, and error states named in the spec.
 5. Put the pass or fail marker in your final result, even if GitHub commenting fails:

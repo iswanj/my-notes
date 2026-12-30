@@ -16,6 +16,8 @@ Refs #<number>
 
 Do not use `Resolves`, `Fixes`, `Closes`, or other GitHub closing keywords in the PR body or commit messages. Those keywords close the issue on merge and skip QA. The orchestrator closes a factory issue only after QA passes.
 
+Before opening or updating any factory PR, scan the body for closing keywords and confirm both `Factory-Issue: #<number>` and `Refs #<number>` are present.
+
 ## Branches and titles
 
 - Spec branch: `factory/<issue>-spec`
