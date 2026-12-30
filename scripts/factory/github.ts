@@ -1,4 +1,7 @@
-import { findIssuePull as matchIssuePull } from "../../src/lib/factory/pulls";
+import {
+  findIssuePull as matchIssuePull,
+  latestMergedIssuePull as matchLatestMergedIssuePull,
+} from "../../src/lib/factory/pulls";
 
 type GitHubIssue = {
   number: number;
@@ -14,6 +17,7 @@ type GitHubIssue = {
 type GitHubComment = {
   id: number;
   body: string;
+  created_at: string;
   user: { login: string } | null;
 };
 
@@ -148,6 +152,14 @@ export function findIssuePull(
   kind: "spec" | "impl" | "skills",
 ) {
   return matchIssuePull(pulls, issueNumber, kind);
+}
+
+export function latestMergedIssuePull(
+  pulls: GitHubPull[],
+  issueNumber: number,
+  kind: "spec" | "impl" | "skills",
+) {
+  return matchLatestMergedIssuePull(pulls, issueNumber, kind);
 }
 
 export function hasLeadReview(reviews: GitHubReview[]) {

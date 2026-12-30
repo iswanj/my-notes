@@ -48,3 +48,13 @@ export function findIssuePull<T extends FactoryPullMatch>(
 ) {
   return pulls.find((pull) => pullMatchesIssueKind(pull, issueNumber, kind));
 }
+
+export function latestMergedIssuePull<
+  T extends FactoryPullMatch & { merged_at: string | null },
+>(pulls: T[], issueNumber: number, kind: FactoryPrKind) {
+  return pulls
+    .filter((pull) => pull.merged_at && pullMatchesIssueKind(pull, issueNumber, kind))
+    .sort(
+      (left, right) => Date.parse(right.merged_at ?? "") - Date.parse(left.merged_at ?? ""),
+    )[0];
+}
