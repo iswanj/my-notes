@@ -46,6 +46,10 @@ A merge to `main` deploys automatically on Vercel. You can also deploy from the 
 
 GitHub Actions runs lint and unit tests only. Production deploys are handled by Vercel, not a GitHub workflow.
 
+## Pull requests
+
+The orchestrator launches Cloud Agents with `openAsCursorGithubApp: true`, so Cursor opens factory PRs as `cursor[bot]` instead of the API-key owner. Spec, implementation, and skill PR titles start with the launching role in brackets, for example `[lead-spec] spec(#4): basic note-taking MVP`.
+
 ## Required secrets
 
 - `CURSOR_API_KEY`

@@ -1,5 +1,21 @@
 import { skillPaths } from "../../src/lib/factory/config";
+import { factoryPrTitleExample, type FactoryPrKind } from "../../src/lib/factory/titles";
 import type { FactoryConfig, FactoryState } from "../../src/lib/factory/types";
+
+function prKindForState(
+  state: FactoryState | "skill-improve" | "coding-ui",
+): FactoryPrKind | null {
+  if (state === "spec-writing") {
+    return "spec";
+  }
+  if (state === "skill-improve") {
+    return "skills";
+  }
+  if (state === "coding" || state === "coding-ui" || state === "qa-failed") {
+    return "impl";
+  }
+  return null;
+}
 
 export function buildPrompt(input: {
   config: FactoryConfig;
@@ -15,6 +31,10 @@ export function buildPrompt(input: {
     skills.length === 0
       ? "No extra skills are configured for this state."
       : skills.map((path) => `- Read and follow \`${path}\``).join("\n");
+  const prKind = prKindForState(input.state);
+  const titleInstruction = prKind
+    ? `If you open or update a pull request, the title must start with [${input.role}] and keep the rest useful. Example: \`${factoryPrTitleExample(input.role, prKind, input.issueNumber)}\`.`
+    : `If you open a pull request, the title must start with [${input.role}] and keep the rest useful.`;
 
   return [
     `You are the factory ${input.role} working on GitHub issue #${input.issueNumber}: ${input.issueTitle}.`,
@@ -29,6 +49,7 @@ export function buildPrompt(input: {
     "",
     "Also read `.factory/config.yml` and `.cursor/agents/` for your role.",
     "Do not merge pull requests. Do not change factory labels.",
+    titleInstruction,
     input.extra ?? "",
   ]
     .filter(Boolean)
