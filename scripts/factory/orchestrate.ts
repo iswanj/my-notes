@@ -7,6 +7,11 @@ import {
   stateFromLabels,
   stateLabel,
 } from "../../src/lib/factory/config";
+import {
+  shouldCloseFactoryIssue,
+  shouldProcessFactoryIssue,
+  shouldReopenFactoryIssue,
+} from "../../src/lib/factory/issue-lifecycle";
 import { formatAgentComment, latestAgentRecord } from "../../src/lib/factory/markers";
 import type { FactoryAgentRecord, FactoryConfig, FactoryState } from "../../src/lib/factory/types";
 import {
@@ -29,6 +34,7 @@ import {
   listOpenPulls,
   listReviews,
   setIssueLabels,
+  setIssueState,
   type GitHubIssue,
   type GitHubPull,
 } from "./github";
@@ -242,11 +248,39 @@ async function processIssue(
   const qaPass = latestQa?.body.includes("<!-- factory-qa: pass -->") ?? false;
   const qaFail = latestQa?.body.includes("<!-- factory-qa: fail -->") ?? false;
 
+  if (
+    shouldReopenFactoryIssue({
+      qaPass,
+      state,
+      issueState: issue.state,
+    })
+  ) {
+    console.log(`#${issue.number}: reopening factory issue closed before QA finished`);
+    if (!isDryRun()) {
+      await setIssueState(issue.number, "open", "reopened");
+    }
+    issue.state = "open";
+  }
+
   if (implMerged && qaPass) {
     if (state !== "ready-to-deploy" && state !== "deployed") {
       await moveState(config, issue, "ready-to-deploy");
+      state = "ready-to-deploy";
     }
     await maybeImproveSkills(config, issue, "ready-to-deploy", openPulls, closedPulls, activeCount);
+    if (
+      shouldCloseFactoryIssue({
+        qaPass,
+        state,
+        issueState: issue.state,
+      })
+    ) {
+      console.log(`#${issue.number}: closing factory issue after QA passed`);
+      if (!isDryRun()) {
+        await setIssueState(issue.number, "closed", "completed");
+      }
+      issue.state = "closed";
+    }
     return;
   }
 
@@ -434,7 +468,12 @@ async function main() {
   }
 
   const config = loadFactoryConfig();
-  const issues = await listFactoryIssues(config.labels.intake);
+  const issues = (await listFactoryIssues(config.labels.intake)).filter((issue) =>
+    shouldProcessFactoryIssue({
+      issueState: issue.state,
+      state: stateFromLabels(config, labelNames(issue)),
+    }),
+  );
   const openPulls = await listOpenPulls();
   const closedPulls = await listClosedPulls();
   const activeCount = { value: await countActive(config, issues) };

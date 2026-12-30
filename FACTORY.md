@@ -92,6 +92,8 @@ The workflow runs `vercel pull --yes --environment=production`, `vercel build --
 
 The orchestrator launches Cloud Agents with `openAsCursorGithubApp: true`, so Cursor opens factory PRs as `cursor[bot]` instead of the API-key owner. Spec, implementation, and skill PR titles start with the launching role in brackets, for example `[lead-spec] spec(#4): basic note-taking MVP`.
 
+Factory PR bodies must include `Factory-Issue: #<number>` and `Refs #<number>`. Do not use `Resolves`, `Fixes`, `Closes`, or other GitHub closing keywords. Those keywords close the issue on merge, and QA cannot start while the issue is closed. The orchestrator reopens a factory issue that closed too early, then closes it only after QA passes and the card reaches Ready to deploy.
+
 ## Required secrets
 
 - `CURSOR_API_KEY`

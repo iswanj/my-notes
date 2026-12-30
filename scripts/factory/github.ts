@@ -86,11 +86,28 @@ export function labelNames(issue: GitHubIssue) {
   return issue.labels.map((label) => (typeof label === "string" ? label : label.name));
 }
 
-export async function listFactoryIssues(intakeLabel: string) {
+export async function listFactoryIssues(
+  intakeLabel: string,
+  state: "open" | "closed" | "all" = "all",
+) {
   const issues = await github<GitHubIssue[]>(
-    `/repos/${repo()}/issues?state=open&labels=${encodeURIComponent(intakeLabel)}&per_page=100`,
+    `/repos/${repo()}/issues?state=${state}&labels=${encodeURIComponent(intakeLabel)}&per_page=100`,
   );
   return issues.filter((issue) => !issue.pull_request);
+}
+
+export async function setIssueState(
+  issueNumber: number,
+  state: "open" | "closed",
+  stateReason?: "completed" | "reopened" | "not_planned",
+) {
+  return github(`/repos/${repo()}/issues/${issueNumber}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      state,
+      ...(stateReason ? { state_reason: stateReason } : {}),
+    }),
+  });
 }
 
 export async function listComments(issueNumber: number) {

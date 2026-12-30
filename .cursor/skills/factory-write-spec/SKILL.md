@@ -9,5 +9,5 @@ description: Write a factory spec from a GitHub issue and open a spec pull reque
 2. Copy `docs/specs/TEMPLATE.md` to `docs/specs/<issue>-<slug>.md`.
 3. Fill goal, scope, acceptance criteria, UI notes, implementation notes, and test notes.
 4. Keep the spec implementable and testable. Do not write product code in this gate.
-5. Open a spec PR using the factory GitHub conventions.
+5. Open a spec PR using the factory GitHub conventions. Reference the issue with `Refs #<number>`. Do not use Resolves, Fixes, or Closes.
 6. Stop after the PR is open. Wait for Lead review and one human review.

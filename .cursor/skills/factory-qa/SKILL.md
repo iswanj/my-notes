@@ -12,4 +12,4 @@ description: Verify a merged factory issue against its spec using Playwright for
 5. Comment findings on the GitHub issue:
    - Pass: `<!-- factory-qa: pass -->`
    - Fail: `<!-- factory-qa: fail -->` plus repro steps
-6. Do not merge, deploy, or change factory labels.
+6. Do not merge, deploy, close the issue, or change factory labels. The orchestrator closes the issue after QA passes.
