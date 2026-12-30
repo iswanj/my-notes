@@ -12,6 +12,7 @@ import {
   shouldProcessFactoryIssue,
   shouldReopenFactoryIssue,
 } from "../../src/lib/factory/issue-lifecycle";
+import { formatDeployPrompt, hasDeployPrompt } from "../../src/lib/factory/deploy-prompt";
 import { implLoopGate, latestQaResult } from "../../src/lib/factory/impl-gate";
 import { formatAgentComment, latestAgentRecord } from "../../src/lib/factory/markers";
 import type { FactoryAgentRecord, FactoryConfig, FactoryState } from "../../src/lib/factory/types";
@@ -172,6 +173,51 @@ async function launchOrResume(input: {
   return record;
 }
 
+async function maybePostDeployPrompt(
+  config: FactoryConfig,
+  issue: GitHubIssue,
+  closedPulls: GitHubPull[],
+) {
+  const implPull = latestMergedIssuePull(closedPulls, issue.number, "impl");
+  if (!implPull) {
+    return;
+  }
+
+  const prompt = {
+    issue: issue.number,
+    pull: implPull.number,
+  };
+  const [issueComments, pullComments] = await Promise.all([
+    listComments(issue.number),
+    listComments(implPull.number),
+  ]);
+  const postedOnIssue = hasDeployPrompt(issueComments, prompt);
+  const postedOnPull = hasDeployPrompt(pullComments, prompt);
+  if (postedOnIssue && postedOnPull) {
+    return;
+  }
+  if (isDryRun()) {
+    console.log(`#${issue.number}: dry-run deploy prompt for PR #${implPull.number}`);
+    return;
+  }
+
+  const body = formatDeployPrompt({
+    repo: config.project.githubRepo,
+    issue: issue.number,
+    pull: implPull.number,
+    pullUrl: implPull.html_url,
+  });
+  if (!postedOnPull) {
+    await addComment(implPull.number, body);
+  }
+  if (!postedOnIssue) {
+    await addComment(issue.number, body);
+  }
+  console.log(
+    `#${issue.number}: posted manual deploy prompt on PR #${implPull.number} and the issue`,
+  );
+}
+
 async function maybeImproveSkills(
   config: FactoryConfig,
   issue: GitHubIssue,
@@ -320,6 +366,9 @@ async function processIssue(
     if (state !== "ready-to-deploy" && state !== "deployed") {
       await moveState(config, issue, "ready-to-deploy");
       state = "ready-to-deploy";
+    }
+    if (state === "ready-to-deploy") {
+      await maybePostDeployPrompt(config, issue, closedPulls);
     }
     await maybeImproveSkills(config, issue, "ready-to-deploy", openPulls, closedPulls, activeCount);
     if (
