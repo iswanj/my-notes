@@ -13,6 +13,13 @@ export default defineConfig({
     command: "pnpm dev",
     url: "http://127.0.0.1:3000",
     reuseExistingServer: !process.env.CI,
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] =>
+          entry[1] !== undefined &&
+          entry[0] !== "FACTORY_DASHBOARD_SECRET",
+      ),
+    ),
   },
   projects: [
     {

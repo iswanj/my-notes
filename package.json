@@ -14,6 +14,7 @@
     "factory:mark-deployed": "tsx scripts/factory/mark-deployed.ts"
   },
   "dependencies": {
+    "dexie": "^4.4.7",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
