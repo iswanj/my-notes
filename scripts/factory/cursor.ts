@@ -9,8 +9,13 @@ type CursorAgent = {
   latestRunId?: string;
 };
 
+export function cursorApiKey() {
+  const value = process.env.CURSOR_API_KEY?.trim();
+  return value ? value : undefined;
+}
+
 function apiKey() {
-  const value = process.env.CURSOR_API_KEY;
+  const value = cursorApiKey();
   if (!value) {
     throw new Error("CURSOR_API_KEY is required");
   }
@@ -80,5 +85,5 @@ export async function followUp(agentId: string, prompt: string) {
 }
 
 export function isDryRun() {
-  return process.env.FACTORY_DRY_RUN === "1" || !process.env.CURSOR_API_KEY;
+  return process.env.FACTORY_DRY_RUN === "1" || !cursorApiKey();
 }

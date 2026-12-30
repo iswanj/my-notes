@@ -32,8 +32,17 @@ type GitHubReview = {
   body: string | null;
 };
 
+function presentEnv(name: string) {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
+export function githubToken() {
+  return presentEnv("FACTORY_GITHUB_TOKEN") ?? presentEnv("GITHUB_TOKEN");
+}
+
 function token() {
-  const value = process.env.FACTORY_GITHUB_TOKEN ?? process.env.GITHUB_TOKEN;
+  const value = githubToken();
   if (!value) {
     throw new Error("FACTORY_GITHUB_TOKEN or GITHUB_TOKEN is required");
   }

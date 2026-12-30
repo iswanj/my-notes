@@ -11,6 +11,7 @@ import { formatAgentComment, latestAgentRecord } from "../../src/lib/factory/mar
 import type { FactoryAgentRecord, FactoryConfig, FactoryState } from "../../src/lib/factory/types";
 import {
   createAgent,
+  cursorApiKey,
   followUp,
   getAgent,
   isDryRun,
@@ -18,6 +19,7 @@ import {
 import {
   addComment,
   findIssuePull,
+  githubToken,
   hasChangesRequested,
   hasLeadReview,
   labelNames,
@@ -419,6 +421,18 @@ async function countActive(config: FactoryConfig, issues: GitHubIssue[]) {
 }
 
 async function main() {
+  const missing = [
+    cursorApiKey() ? null : "CURSOR_API_KEY",
+    githubToken() ? null : "FACTORY_GITHUB_TOKEN or GITHUB_TOKEN",
+  ].filter((name): name is string => Boolean(name));
+
+  if (missing.length > 0) {
+    console.log(
+      `Factory orchestrator skipped: missing ${missing.join(" and ")}. The factory cannot launch agents until those secrets exist.`,
+    );
+    return;
+  }
+
   const config = loadFactoryConfig();
   const issues = await listFactoryIssues(config.labels.intake);
   const openPulls = await listOpenPulls();
