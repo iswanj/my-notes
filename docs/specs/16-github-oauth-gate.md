@@ -14,13 +14,13 @@ In scope:
 
 - **`/`** — Dark-themed login page: GitHub sign-in CTA, no password field. If the user already has a valid authorized session, redirect to `/list` (or a validated `callbackUrl`). If signed in but not on the allowlist, show access-denied (`403`-style) with sign-out.
 - **`/list`** — Host the existing notes app (`NotesApp`) currently at `/`; add user badge (avatar/login or handle) and **Sign out** in the header shell, dark-mode consistent with the login experience.
-- **App-wide protection** — Extend the Next.js request boundary (`src/proxy.ts`) so `/list`, `/factory`, and other non-public routes require an authorized GitHub session; preserve `callbackUrl` on redirect to `/`. Public: `/`, `/api/auth/*`, static assets, and Next internals per matcher.
+- **App-wide protection** — Extend the Next.js request boundary (`src/proxy.ts`) so `/list`, `/factory`, and other non-public routes require an authorized GitHub session; preserve `callbackUrl` on redirect to `/`. Public: `/`, `/api/auth/*`, `/api/test/*` (only when the E2E test session route is enabled—see **E2E / CI test auth**), static assets, and Next internals per matcher.
 - **Auth.js v5** — `next-auth` GitHub provider; route handlers under `src/app/api/auth/[...nextauth]/` (or Auth.js v5 equivalent); env: `AUTH_SECRET`, `AUTH_URL`, `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET` (server-only).
 - **Allowlist** — Server-side check on every protected page, Server Action, and API route (defense in depth). Config via env (e.g. comma-separated GitHub logins and/or numeric user IDs; optional org membership check if implementer chooses one mechanism documented in code).
 - **Open-redirect guard** — `callbackUrl` query param: only allow relative paths starting with `/` that do not start with `//`; default `/list`.
 - **Remove legacy password gate** — Delete `/factory/login`, `loginFactory`, HMAC `factory_session` cookie flow, `FACTORY_DASHBOARD_SECRET` usage in app code and docs; update `deployFactory` and factory page to use GitHub session + allowlist instead of `isDashboardAuthorized()` from password auth.
 - **OAuth callback URLs** — Document local `http://localhost:3000/api/auth/callback/github` and production `https://notes.iswanjumat.com/api/auth/callback/github` for the GitHub OAuth app settings.
-- **E2E / CI test auth** — A **non-production** test session helper so Playwright can reach `/list` and `/factory` without interactive GitHub login (see test notes); must not be reachable when `NODE_ENV=production` or on the production deployment.
+- **E2E / CI test auth** — A **non-production** test session helper (e.g. `POST /api/test/auth`) so Playwright can mint a session **without** going through GitHub OAuth; the route must be listed as a **public** path in `proxy.ts` so the helper is reachable before any session exists. Route returns **404** when `E2E_AUTH_SECRET` is unset or in production (see test notes).
 
 Out of scope:
 
@@ -36,7 +36,7 @@ Out of scope:
 
 3. **Deep link callback** — Given no session, when the user visits `/factory` (or `/list`), then they are redirected to `/` with `callbackUrl` set to the original path; after authorized OAuth, they land on that path (not hard-coded `/list` only when callback was requested).
 
-4. **Authenticated shortcut** — Given an authorized session, when the user visits `/`, then they are redirected to `/list` without showing the login card.
+4. **Authenticated shortcut** — Given an authorized session, when the user visits `/` without a `callbackUrl`, then they are redirected to `/list` without showing the login card; when they visit `/?callbackUrl=/factory` (or another valid internal path), then they are redirected to that path instead.
 
 5. **Allowlist deny** — Given a GitHub session for a user **not** on the allowlist, when they complete OAuth or visit `/list` or `/factory`, then they see an access-denied state (clear copy, HTTP semantic 403 page or equivalent) and a **Sign out** action; they cannot successfully run `deployFactory` or other protected Server Actions.
 
@@ -101,13 +101,15 @@ Out of scope:
 | `src/app/list/page.tsx` | Renders `<NotesApp />`; optional server guard |
 | `src/components/auth/github-sign-in.tsx` | Client or server wrapper for `signIn("github", { callbackUrl })` |
 | `src/components/auth/user-menu.tsx` | Badge + sign out for `/list` header |
+| `src/components/notes/notes-app.tsx` | Import and render `user-menu` in the existing header next to **New Note** / **Factory board** |
+| `src/app/api/test/auth/route.ts` | Non-production Playwright session minting (optional if using Credentials E2E provider) |
 | `src/proxy.ts` | Replace factory-only cookie check with session + allowlist; broaden matcher |
 
 ### Request boundary (`src/proxy.ts`)
 
 Current behavior only guards `/factory` with `factory_session`. Replace with:
 
-- **Public paths:** `/`, `/api/auth`, static files (`_next`, favicon, etc.).
+- **Public paths:** `/`, `/api/auth`, static files (`_next`, favicon, etc.), and **`/api/test`** when `E2E_AUTH_SECRET` is set (so Playwright can call the test session endpoint before any cookie exists). In production or without that env var, `/api/test/*` is not registered or responds **404** and need not be public.
 - **Protected:** `/list`, `/factory`, and any future app routes.
 - **Logged out:** redirect to `/?callbackUrl=<encoded-path>`.
 - **Logged in, not allowed:** redirect to `/` with a query flag or dedicated `/unauthorized` route that renders access-denied (issue allows `403` view on `/` for unauthorized users).
@@ -181,7 +183,7 @@ Playwright (`pnpm test:e2e`). Split auth from notes:
 
 Interactive GitHub OAuth is not feasible in headless CI or factory QA VMs. Implement **one** of:
 
-- **Preferred:** `src/app/api/test/auth/route.ts` (or Server Action) that sets a valid Auth.js session cookie only when `process.env.E2E_AUTH_SECRET` is set and request includes matching header/body; route returns **404** when unset or in production. Playwright `globalSetup` or `beforeEach` calls it once per context.
+- **Preferred:** `src/app/api/test/auth/route.ts` that sets a valid Auth.js session cookie only when `process.env.E2E_AUTH_SECRET` is set and the request includes a matching secret header/body; route returns **404** when unset or in production. **`proxy.ts` must treat `/api/test` as public** (see Request boundary) so this endpoint is not redirected to `/` before it runs. Playwright `globalSetup` or `beforeEach` calls it once per context.
 - **Alternative:** Auth.js **Credentials** provider registered only when `E2E_AUTH_SECRET` is set, accepting a fixed test login that maps to an allowlisted user.
 
 Document required env in spec PR and `.env.example`: `E2E_AUTH_SECRET`, `AUTH_SECRET`, allowlist including a test login if using Credentials.
@@ -206,7 +208,7 @@ Document required env in spec PR and `.env.example`: `E2E_AUTH_SECRET`, `AUTH_SE
 | A5 | Factory board | Auth setup → `goto('/factory')` | **Task board** visible (skip pipeline row if no PR on board, as today) |
 | A6 | Sign out | Auth setup → `/list` → sign out | Land on `/`; `/list` redirects to login |
 | A7 | Open redirect | Manually hit `/api/auth/signin?callbackUrl=https://evil.com` or app equivalent | User ends on `/list` or safe path only |
-| A8 | Deny allowlist | Session for non-allowlisted user (second test identity or mock profile) | Access denied + sign out; Server Action unauthorized |
+| A8 | Deny allowlist (optional in CI) | Session for non-allowlisted user via test endpoint flag, second test identity, or unit tests on `isUserAllowed` | Access denied + sign out; Server Action unauthorized. QA may skip A8 in Playwright when only one test user is configured; cover deny path with unit tests or manual QA. |
 
 **Debounced save:** Unchanged from spec #4 — wait ~600ms or assert list preview before reload in T3/T4/T6.
 
