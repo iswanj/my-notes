@@ -189,6 +189,8 @@ Playwright (`pnpm test:e2e`), file: `e2e/notes.spec.ts` (new). Use roles and acc
 | T8 | Multi-select | Two notes → click each in list | Editor content matches selection |
 | T9 | Factory regression | `goto('/factory')` | **Task board** heading visible (keep or extend existing `e2e/factory-board.spec.ts`) |
 
+**Debounced save (flake avoidance):** If implementation uses debounced autosave (~300–500ms), tests that assert persistence or sort order (T3, T4, T6 reload step) must wait for the write to finish before `page.reload()` or ordering assertions—for example `await page.waitForTimeout(600)` after the last keystroke, or an assertion that the list preview/snippet already reflects the typed text, which implies the debounced `upsertNote` has run.
+
 Optional: assert no `console.error` for hydration on `/` via `page.on('console')` filtering known benign messages.
 
 Unit tests: optional small tests for `displayTitle` / `snippet` in `src/lib/notes/*.test.ts` using `pnpm test` (tsx); not required if covered implicitly by e2e, but encouraged for helpers.
