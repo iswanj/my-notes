@@ -1,5 +1,7 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+Factory setup, models, skills, and the task board are documented in [FACTORY.md](FACTORY.md).
+
 ## Getting Started
 
 First, run the development server:

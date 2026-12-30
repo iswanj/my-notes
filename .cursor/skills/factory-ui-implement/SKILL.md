@@ -1,0 +1,13 @@
+---
+name: factory-ui-implement
+description: Implement factory UI work from a merged spec, including layout, interaction, and accessibility. Use when a factory issue is labeled factory:ui and the state is coding or qa-failed.
+---
+
+# Implement factory UI
+
+1. Follow `factory-implement` first.
+2. Match the existing App Router and Tailwind patterns.
+3. Cover loading, empty, and error states named in the spec.
+4. Keep interactive pieces in Client Components and data loading in Server Components.
+5. Check keyboard access, labels, and contrast for new controls.
+6. Verify the changed screens in the browser before opening or updating the PR.
