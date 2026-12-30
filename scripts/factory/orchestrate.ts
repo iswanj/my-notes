@@ -12,6 +12,7 @@ import {
   shouldProcessFactoryIssue,
   shouldReopenFactoryIssue,
 } from "../../src/lib/factory/issue-lifecycle";
+import { implLoopGate, latestQaResult } from "../../src/lib/factory/impl-gate";
 import { formatAgentComment, latestAgentRecord } from "../../src/lib/factory/markers";
 import type { FactoryAgentRecord, FactoryConfig, FactoryState } from "../../src/lib/factory/types";
 import {
@@ -28,6 +29,7 @@ import {
   hasChangesRequested,
   hasLeadReview,
   labelNames,
+  latestMergedIssuePull,
   listClosedPulls,
   listComments,
   listFactoryIssues,
@@ -236,17 +238,15 @@ async function processIssue(
   const specOpen = findIssuePull(openPulls, issue.number, "spec");
   const specMerged = findIssuePull(closedPulls, issue.number, "spec")?.merged_at;
   const implOpen = findIssuePull(openPulls, issue.number, "impl");
-  const implMerged = findIssuePull(closedPulls, issue.number, "impl")?.merged_at;
+  const implMerged = latestMergedIssuePull(closedPulls, issue.number, "impl")?.merged_at;
   const comments = await listComments(issue.number);
-  const latestQa = [...comments]
-    .reverse()
-    .find(
-      (comment) =>
-        comment.body.includes("<!-- factory-qa: pass -->") ||
-        comment.body.includes("<!-- factory-qa: fail -->"),
-    );
-  const qaPass = latestQa?.body.includes("<!-- factory-qa: pass -->") ?? false;
-  const qaFail = latestQa?.body.includes("<!-- factory-qa: fail -->") ?? false;
+  const latestQa = latestQaResult(comments);
+  const qaPass = latestQa?.result === "pass";
+  const implGate = implLoopGate({
+    hasOpenImpl: Boolean(implOpen),
+    latestImplMergedAt: implMerged ?? null,
+    latestQa,
+  });
 
   if (
     shouldReopenFactoryIssue({
@@ -262,60 +262,7 @@ async function processIssue(
     issue.state = "open";
   }
 
-  if (implMerged && qaPass) {
-    if (state !== "ready-to-deploy" && state !== "deployed") {
-      await moveState(config, issue, "ready-to-deploy");
-      state = "ready-to-deploy";
-    }
-    await maybeImproveSkills(config, issue, "ready-to-deploy", openPulls, closedPulls, activeCount);
-    if (
-      shouldCloseFactoryIssue({
-        qaPass,
-        state,
-        issueState: issue.state,
-      })
-    ) {
-      console.log(`#${issue.number}: closing factory issue after QA passed`);
-      if (!isDryRun()) {
-        await setIssueState(issue.number, "closed", "completed");
-      }
-      issue.state = "closed";
-    }
-    return;
-  }
-
-  if (implMerged && qaFail) {
-    await moveState(config, issue, "qa-failed");
-    await launchOrResume({
-      config,
-      issue,
-      state: "qa-failed",
-      role: roleForIssue(config, labels, "coding"),
-      kind: "work",
-      autoCreatePR: true,
-      extra: "QA failed. Fix the findings on a new implementation PR from the latest main.",
-      activeCount,
-    });
-    await maybeImproveSkills(config, issue, "qa-failed", openPulls, closedPulls, activeCount);
-    return;
-  }
-
-  if (implMerged) {
-    await moveState(config, issue, "qa");
-    await launchOrResume({
-      config,
-      issue,
-      state: "qa",
-      role: "qa-engineer",
-      kind: "qa",
-      autoCreatePR: false,
-      extra: "The implementation PR is merged. Test main against the spec and comment pass or fail on the issue.",
-      activeCount,
-    });
-    return;
-  }
-
-  if (implOpen) {
+  if (implGate === "open-impl" && implOpen) {
     const reviews = await listReviews(implOpen.number);
     if (hasChangesRequested(reviews)) {
       await moveState(config, issue, "addressing-review");
@@ -355,6 +302,59 @@ async function processIssue(
         activeCount,
       });
     }
+    return;
+  }
+
+  if (implGate === "ready-to-deploy") {
+    if (state !== "ready-to-deploy" && state !== "deployed") {
+      await moveState(config, issue, "ready-to-deploy");
+      state = "ready-to-deploy";
+    }
+    await maybeImproveSkills(config, issue, "ready-to-deploy", openPulls, closedPulls, activeCount);
+    if (
+      shouldCloseFactoryIssue({
+        qaPass,
+        state,
+        issueState: issue.state,
+      })
+    ) {
+      console.log(`#${issue.number}: closing factory issue after QA passed`);
+      if (!isDryRun()) {
+        await setIssueState(issue.number, "closed", "completed");
+      }
+      issue.state = "closed";
+    }
+    return;
+  }
+
+  if (implGate === "qa-failed") {
+    await moveState(config, issue, "qa-failed");
+    await launchOrResume({
+      config,
+      issue,
+      state: "qa-failed",
+      role: roleForIssue(config, labels, "coding"),
+      kind: "work",
+      autoCreatePR: true,
+      extra: "QA failed. Fix the findings on a new implementation PR from the latest main.",
+      activeCount,
+    });
+    await maybeImproveSkills(config, issue, "qa-failed", openPulls, closedPulls, activeCount);
+    return;
+  }
+
+  if (implGate === "qa") {
+    await moveState(config, issue, "qa");
+    await launchOrResume({
+      config,
+      issue,
+      state: "qa",
+      role: "qa-engineer",
+      kind: "qa",
+      autoCreatePR: false,
+      extra: "The implementation PR is merged. Test main against the spec and comment pass or fail on the issue.",
+      activeCount,
+    });
     return;
   }
 
