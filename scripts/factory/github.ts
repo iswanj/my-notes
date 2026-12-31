@@ -198,8 +198,21 @@ export function latestMergedIssuePull(
   return matchLatestMergedIssuePull(pulls, issueNumber, kind);
 }
 
-export function hasLeadReview(reviews: GitHubReview[]) {
-  return reviews.some((review) => (review.body ?? "").includes("<!-- factory-review -->"));
+export const FACTORY_REVIEW_MARKER = "<!-- factory-review -->";
+
+function bodyHasFactoryReviewMarker(text: string | null | undefined) {
+  return (text ?? "").includes(FACTORY_REVIEW_MARKER);
+}
+
+/** Lead review is recorded on a PR review, or on the PR conversation when review API access is unavailable. */
+export function hasLeadReview(
+  reviews: GitHubReview[],
+  pullComments: GitHubComment[] = [],
+) {
+  if (reviews.some((review) => bodyHasFactoryReviewMarker(review.body))) {
+    return true;
+  }
+  return pullComments.some((comment) => bodyHasFactoryReviewMarker(comment.body));
 }
 
 export function hasChangesRequested(reviews: GitHubReview[]) {
