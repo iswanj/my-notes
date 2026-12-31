@@ -1,27 +1,28 @@
 "use client";
 
-import Link from "next/link";
 import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   startTransition,
 } from "react";
 
 import {
+  createFolder,
   createNote,
   deleteNote,
   getNote,
   importLegacyNotes,
-  listNotes,
+  listTree,
+  renameFolder,
+  renameNote,
 } from "@/app/notes/actions";
 import { DeleteNoteDialog } from "@/components/notes/delete-note-dialog";
-import { BlockNoteEditor } from "@/components/notes/block-note-editor";
 import { MigrationDialog } from "@/components/notes/migration-dialog";
-import { NotesList } from "@/components/notes/notes-list";
-import { UserMenu } from "@/components/auth/user-menu";
+import { NoteEditorPane } from "@/components/notes/note-editor-pane";
+import { NotesSidebar } from "@/components/notes/notes-sidebar";
+import { WorkspaceHeader } from "@/components/notes/workspace-header";
 import {
   clearLegacyIndexedDb,
   isMigrationDismissed,
@@ -31,28 +32,28 @@ import {
   readLegacyIndexedDbNotes,
 } from "@/lib/notes/legacy-import";
 import { displayTitle } from "@/lib/notes/types";
-import type { NoteDetail, NoteListItem } from "@/lib/notes/types";
+import type { NoteDetail } from "@/lib/notes/types";
+import type { TreeFolder, TreeNote, TreePayload } from "@/lib/notes/tree-types";
 
 type NotesAppProps = {
-  user: {
-    name?: string | null;
-    image?: string | null;
-    login?: string | null;
-  };
-  initialNotes: NoteListItem[];
+  initialTree: TreePayload;
 };
 
-export function NotesApp({ user, initialNotes }: NotesAppProps) {
-  const [notes, setNotes] = useState<NoteListItem[]>(initialNotes);
-  const loading = false;
-  const noteList = useMemo(() => notes ?? [], [notes]);
-
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+export function NotesApp({ initialTree }: NotesAppProps) {
+  const [folders, setFolders] = useState<TreeFolder[]>(initialTree.folders);
+  const [notes, setNotes] = useState<TreeNote[]>(initialTree.notes);
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(
+    () => new Set(initialTree.folders.map((folder) => folder.id)),
+  );
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedNote, setSelectedNote] = useState<NoteDetail | null>(null);
-  const [editorLoading, setEditorLoading] = useState(false);
+  const [editorError, setEditorError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const newNoteButtonRef = useRef<HTMLButtonElement>(null);
+  const [treeError, setTreeError] = useState<string | null>(null);
   const [focusEditorNoteId, setFocusEditorNoteId] = useState<string | null>(
     null,
   );
@@ -61,11 +62,31 @@ export function NotesApp({ user, initialNotes }: NotesAppProps) {
   const [migrationCount, setMigrationCount] = useState(0);
   const [migrationBusy, setMigrationBusy] = useState(false);
 
-  const refreshNotes = useCallback(async () => {
-    const list = await listNotes();
-    setNotes(list);
-    return list;
+  const applyTree = useCallback((tree: TreePayload) => {
+    setFolders(tree.folders);
+    setNotes(tree.notes);
+    setExpandedFolderIds((current) => {
+      const next = new Set(current);
+      for (const folder of tree.folders) {
+        if (!current.has(folder.id) && current.size === 0) {
+          next.add(folder.id);
+        }
+      }
+      return next.size === 0
+        ? new Set(tree.folders.map((folder) => folder.id))
+        : next;
+    });
   }, []);
+
+  const refreshTree = useCallback(async () => {
+    const result = await listTree();
+    if (!result.ok) {
+      setTreeError(result.message);
+      return null;
+    }
+    applyTree(result.data);
+    return result.data;
+  }, [applyTree]);
 
   useEffect(() => {
     if (isMigrationDone() || isMigrationDismissed()) {
@@ -80,34 +101,36 @@ export function NotesApp({ user, initialNotes }: NotesAppProps) {
   }, []);
 
   const effectiveSelectedId = useMemo(() => {
-    if (loading || noteList.length === 0) {
+    if (notes.length === 0) {
       return null;
     }
-    if (selectedId && noteList.some((note) => note.id === selectedId)) {
-      return selectedId;
+    if (selectedNoteId && notes.some((note) => note.id === selectedNoteId)) {
+      return selectedNoteId;
     }
-    return noteList[0]?.id ?? null;
-  }, [loading, noteList, selectedId]);
+    return notes[0]?.id ?? null;
+  }, [notes, selectedNoteId]);
 
   useEffect(() => {
     if (!effectiveSelectedId) {
       startTransition(() => {
         setSelectedNote(null);
-        setEditorLoading(false);
+        setEditorError(null);
       });
+      return;
+    }
+    if (selectedNote?.id === effectiveSelectedId) {
       return;
     }
     let cancelled = false;
     startTransition(() => {
-      setEditorLoading(true);
+      setEditorError(null);
     });
-    // Load full decrypted note when selection changes (server-side decrypt).
     void getNote(effectiveSelectedId)
       .then((detail) => {
         if (!cancelled) {
           startTransition(() => {
             setSelectedNote(detail);
-            setEditorLoading(false);
+            setEditorError(detail ? null : "Could not load that note.");
           });
         }
       })
@@ -115,26 +138,56 @@ export function NotesApp({ user, initialNotes }: NotesAppProps) {
         if (!cancelled) {
           startTransition(() => {
             setSelectedNote(null);
-            setEditorLoading(false);
+            setEditorError("Could not load that note.");
           });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [effectiveSelectedId]);
+  }, [effectiveSelectedId, selectedNote?.id]);
 
-  const handleNewNote = useCallback(async () => {
-    const created = await createNote();
-    const list = await refreshNotes();
-    const nextId = list.some((note) => note.id === created.id)
-      ? created.id
-      : (list[0]?.id ?? created.id);
-    setFocusEditorNoteId(nextId);
-    setSelectedId(nextId);
+  const addParentId = selectedFolderId;
+
+  const handleAddFolder = useCallback(async () => {
+    setTreeError(null);
+    if (addParentId) {
+      setExpandedFolderIds((current) => new Set(current).add(addParentId));
+    }
+    const result = await createFolder({ parentId: addParentId });
+    if (!result.ok) {
+      setTreeError(result.message);
+      return;
+    }
+    setFolders((current) => [...current, result.data]);
+    setExpandedFolderIds((current) => new Set(current).add(result.data.id));
+  }, [addParentId]);
+
+  const handleAddNote = useCallback(async () => {
+    setTreeError(null);
+    const result = await createNote({ folderId: addParentId });
+    if (!result.ok) {
+      setTreeError(result.message);
+      return;
+    }
+    const created = result.data;
+    const treeNote: TreeNote = {
+      id: created.id,
+      folderId: created.folderId,
+      title: created.title,
+      snippet: created.snippet,
+      updatedAt: created.updatedAt,
+    };
+    setNotes((current) => [treeNote, ...current.filter((n) => n.id !== created.id)]);
+    if (addParentId) {
+      setExpandedFolderIds((current) => new Set(current).add(addParentId));
+    }
+    setFocusEditorNoteId(created.id);
+    setSelectedNoteId(created.id);
     setSelectedNote(created);
-    setEditorLoading(false);
-  }, [refreshNotes]);
+    setEditorError(null);
+    setSidebarOpen(false);
+  }, [addParentId]);
 
   const handleConfirmDelete = useCallback(async () => {
     if (!selectedNote) {
@@ -144,21 +197,55 @@ export function NotesApp({ user, initialNotes }: NotesAppProps) {
     const removedId = selectedNote.id;
     await deleteNote(removedId);
     setDeleteOpen(false);
-    const list = await refreshNotes();
-    const remaining = list.filter((note) => note.id !== removedId);
-    setSelectedId(remaining[0]?.id ?? null);
-    requestAnimationFrame(() => {
-      if (remaining.length > 0) {
-        return;
-      }
-      newNoteButtonRef.current?.focus();
-    });
-  }, [refreshNotes, selectedNote]);
+    const tree = await refreshTree();
+    const remaining = (tree?.notes ?? notes).filter(
+      (note) => note.id !== removedId,
+    );
+    setSelectedNoteId(remaining[0]?.id ?? null);
+    if (remaining.length === 0) {
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Add note"]')
+        ?.focus();
+    }
+  }, [notes, refreshTree, selectedNote]);
 
   const handleNoteSaved = useCallback(() => {
     setSaveError(null);
-    void refreshNotes();
-  }, [refreshNotes]);
+    void refreshTree();
+  }, [refreshTree]);
+
+  const handleCommitRename = useCallback(
+    async (nodeId: string, kind: "folder" | "note", name: string) => {
+      setEditingNodeId(null);
+      setTreeError(null);
+      if (kind === "folder") {
+        const previous = folders;
+        setFolders((current) =>
+          current.map((folder) =>
+            folder.id === nodeId ? { ...folder, name } : folder,
+          ),
+        );
+        const result = await renameFolder({ id: nodeId, name });
+        if (!result.ok) {
+          setFolders(previous);
+          setTreeError(result.message);
+        }
+        return;
+      }
+      const previous = notes;
+      setNotes((current) =>
+        current.map((note) =>
+          note.id === nodeId ? { ...note, title: name } : note,
+        ),
+      );
+      const result = await renameNote({ id: nodeId, title: name });
+      if (!result.ok) {
+        setNotes(previous);
+        setTreeError(result.message);
+      }
+    },
+    [folders, notes],
+  );
 
   const handleImport = useCallback(async () => {
     setMigrationBusy(true);
@@ -176,89 +263,115 @@ export function NotesApp({ user, initialNotes }: NotesAppProps) {
         markMigrationDone();
       }
       setMigrationOpen(false);
-      await refreshNotes();
+      await refreshTree();
     } finally {
       setMigrationBusy(false);
     }
-  }, [refreshNotes]);
+  }, [refreshTree]);
+
+  const selectedTreeNote = notes.find((note) => note.id === effectiveSelectedId);
 
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-zinc-50 font-sans text-zinc-900 dark:bg-black dark:text-zinc-50">
-      <header className="flex items-center justify-between gap-4 border-b border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950">
-        <h1 className="text-lg font-semibold tracking-tight">Notes</h1>
-        <div className="flex items-center gap-3">
-          <UserMenu user={user} />
+    <div className="flex min-h-full flex-1 flex-col bg-zinc-950 font-sans text-zinc-50 [color-scheme:dark]">
+      <WorkspaceHeader
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+      />
+
+      {treeError ? (
+        <p
+          className="border-b border-amber-900 bg-amber-950/40 px-4 py-2 text-sm text-amber-100"
+          role="status"
+        >
+          {treeError}
+        </p>
+      ) : null}
+
+      <div className="relative flex min-h-0 flex-1">
+        {sidebarOpen ? (
           <button
-            ref={newNoteButtonRef}
             type="button"
-            className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
-            onClick={() => void handleNewNote()}
-          >
-            New Note
-          </button>
-          <Link
-            href="/factory"
-            className="hidden text-sm text-zinc-600 underline hover:text-zinc-900 sm:inline dark:text-zinc-400 dark:hover:text-zinc-100"
-          >
-            Factory board
-          </Link>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <aside className="flex w-full flex-col border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950 md:w-80 md:shrink-0 md:border-b-0 md:border-r lg:w-96">
-          <NotesList
-            notes={noteList}
-            selectedId={effectiveSelectedId}
-            loading={loading}
-            onSelect={setSelectedId}
+            className="absolute inset-0 z-30 bg-black/50 md:hidden"
+            aria-label="Close sidebar"
+            onClick={() => setSidebarOpen(false)}
           />
-        </aside>
+        ) : null}
 
-        <main className="flex min-h-[280px] min-w-0 flex-1 flex-col bg-white dark:bg-zinc-950">
-          {loading || editorLoading ? (
-            <div
-              className="flex flex-1 items-center justify-center p-6 text-sm text-zinc-500"
-              aria-live="polite"
-            >
-              Loading notes…
-            </div>
-          ) : selectedNote ? (
-            <>
-              {saveError ? (
-                <p
-                  className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"
-                  role="status"
-                >
-                  {saveError}
-                </p>
-              ) : null}
-              <BlockNoteEditor
-                key={selectedNote.id}
-                note={selectedNote}
-                focusOnMount={focusEditorNoteId === selectedNote.id}
-                onFocused={() => {
-                  if (focusEditorNoteId === selectedNote.id) {
-                    setFocusEditorNoteId(null);
-                  }
-                }}
-                onNoteSaved={handleNoteSaved}
-                onSaveError={setSaveError}
-                onRequestDelete={() => setDeleteOpen(true)}
-              />
-            </>
-          ) : (
-            <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-sm text-zinc-600 dark:text-zinc-400">
-              <p>Select a note from the list or create a new one.</p>
-            </div>
-          )}
-        </main>
+        <div
+          className={`absolute inset-y-0 left-0 z-40 w-80 max-w-[85vw] border-r border-zinc-800 bg-zinc-950 md:static md:z-0 md:flex md:w-80 md:max-w-none ${
+            sidebarOpen ? "flex" : "hidden md:flex"
+          }`}
+        >
+          <NotesSidebar
+            folders={folders}
+            notes={notes}
+            expandedFolderIds={expandedFolderIds}
+            selectedFolderId={selectedFolderId}
+            selectedNoteId={effectiveSelectedId}
+            editingNodeId={editingNodeId}
+            onAddFolder={() => void handleAddFolder()}
+            onAddNote={() => void handleAddNote()}
+            onToggleFolder={(folderId) => {
+              setExpandedFolderIds((current) => {
+                const next = new Set(current);
+                if (next.has(folderId)) {
+                  next.delete(folderId);
+                } else {
+                  next.add(folderId);
+                }
+                return next;
+              });
+            }}
+            onSelectFolder={(folderId) => {
+              setSelectedFolderId(folderId);
+              setEditingNodeId(null);
+            }}
+            onSelectNote={(noteId) => {
+              const note = notes.find((item) => item.id === noteId);
+              setSelectedNoteId(noteId);
+              setSelectedFolderId(note?.folderId ?? null);
+              setEditingNodeId(null);
+              setSidebarOpen(false);
+            }}
+            onStartRename={(nodeId) => {
+              setEditingNodeId(nodeId);
+            }}
+            onCommitRename={(nodeId, kind, name) => {
+              void handleCommitRename(nodeId, kind, name);
+            }}
+            onCancelRename={() => setEditingNodeId(null)}
+          />
+        </div>
+
+        <NoteEditorPane
+          loading={
+            Boolean(effectiveSelectedId) &&
+            !editorError &&
+            selectedNote?.id !== effectiveSelectedId
+          }
+          error={editorError}
+          saveError={saveError}
+          note={selectedNote}
+          focusOnMount={focusEditorNoteId === selectedNote?.id}
+          onFocused={() => {
+            if (focusEditorNoteId === selectedNote?.id) {
+              setFocusEditorNoteId(null);
+            }
+          }}
+          onNoteSaved={handleNoteSaved}
+          onSaveError={setSaveError}
+          onRequestDelete={() => setDeleteOpen(true)}
+        />
       </div>
 
       <DeleteNoteDialog
         open={deleteOpen}
         noteTitle={
-          selectedNote ? displayTitle(selectedNote) : "Untitled"
+          selectedTreeNote
+            ? selectedTreeNote.title
+            : selectedNote
+              ? displayTitle(selectedNote)
+              : "untitled"
         }
         onCancel={() => setDeleteOpen(false)}
         onConfirm={() => void handleConfirmDelete()}

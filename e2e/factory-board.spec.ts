@@ -3,10 +3,8 @@ import { expect, test } from "@playwright/test";
 test.describe("authenticated factory", () => {
   test("home page still renders at /list", async ({ page }) => {
     await page.goto("/list");
-    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
-    await expect(
-      page.getByRole("banner").getByRole("button", { name: "New Note" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My Notes" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add note" })).toBeVisible();
   });
 
   test("A5: factory board loads", async ({ page }) => {

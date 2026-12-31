@@ -110,4 +110,10 @@ After the commit you want is on `main`:
 
 See [FACTORY.md](FACTORY.md) for factory board setup.
 
+### Folder tree persistence (#18)
+
+The `/list` workspace can create folders and rename tree items, but **folder hierarchy and tree titles currently persist in a local JSON sidecar** (`.data/tree-workspace.json`). That path is for **dev and Playwright e2e only**. Vercel/serverless filesystems are ephemeral and not shared across instances, so folders and tree placement can disappear after deploy or reload on production.
+
+**Do not treat production folder CRUD as complete until [#19](https://github.com/iswanj/my-notes/issues/19)** replaces `src/lib/notes/tree-workspace.ts` with Turso `listTree` and folder Server Actions. Note bodies in Turso are unaffected.
+
 Check out the [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
