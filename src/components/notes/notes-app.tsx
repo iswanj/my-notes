@@ -36,11 +36,6 @@ import type { NoteDetail } from "@/lib/notes/types";
 import type { TreeFolder, TreeNote, TreePayload } from "@/lib/notes/tree-types";
 
 type NotesAppProps = {
-  user: {
-    name?: string | null;
-    image?: string | null;
-    login?: string | null;
-  };
   initialTree: TreePayload;
 };
 

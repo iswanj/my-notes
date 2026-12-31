@@ -108,6 +108,10 @@ Use one of these after the commit you want is on `main`:
 
 The workflow runs `vercel pull --yes --environment=production`, `vercel build --prod`, and `vercel deploy --prebuilt --prod`. It only deploys from `main`.
 
+### Folder tree persistence (#18)
+
+Until [#19](https://github.com/iswanj/my-notes/issues/19) lands, folder hierarchy and tree rename metadata live in `.data/tree-workspace.json`. That sidecar is **dev/e2e-only**. Production folder CRUD is not complete on Vercel until #19 replaces `tree-workspace.ts` with Turso `listTree` / folder actions. Pair **ready-to-deploy** for #18 with #19, or accept that production folders can be lost.
+
 ## Pull requests
 
 The orchestrator launches Cloud Agents with `openAsCursorGithubApp: true`, so Cursor opens factory PRs as `cursor[bot]` instead of the API-key owner. Spec, implementation, and skill PR titles start with the launching role in brackets, for example `[lead-spec] spec(#4): basic note-taking MVP`.

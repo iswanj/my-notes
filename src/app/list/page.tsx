@@ -12,5 +12,5 @@ export default async function ListPage() {
   const initialTree = userId
     ? await listTreeForUser(userId)
     : { folders: [], notes: [] };
-  return <NotesApp user={session.user} initialTree={initialTree} />;
+  return <NotesApp initialTree={initialTree} />;
 }
