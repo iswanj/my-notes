@@ -132,6 +132,104 @@ Keep existing Auth.js and E2E vars separate (`AUTH_*`, `E2E_AUTH_SECRET` — use
 
 **Encryption required:** Production and Playwright `webServer` must set `NOTES_ENCRYPTION_KEY_V*` for the active `NOTES_ENCRYPTION_ACTIVE_KEY_VERSION`. When `TURSO_DATABASE_URL` is configured, the server must **fail fast at startup** (or first notes module import) if the active encryption key is missing—do not persist notes in plaintext.
 
+### Database and encryption setup (operator guide)
+
+Copy values into `.env.local` for development or into **Vercel → Project → Settings → Environment Variables** for production. Never commit secrets; `.env.example` stays empty.
+
+#### 1. Generate note encryption keys (required)
+
+AES-256-GCM needs a **32-byte** key per version, stored as **base64** in `NOTES_ENCRYPTION_KEY_V{version}`.
+
+```bash
+# One new key (macOS/Linux)
+openssl rand -base64 32
+```
+
+Example output (do not reuse this value in production):
+
+```text
+NOTES_ENCRYPTION_ACTIVE_KEY_VERSION=1
+NOTES_ENCRYPTION_KEY_V1=<paste openssl output here>
+```
+
+For key rotation later: set `NOTES_ENCRYPTION_ACTIVE_KEY_VERSION=2`, add `NOTES_ENCRYPTION_KEY_V2=…`, keep `NOTES_ENCRYPTION_KEY_V1` until old rows are re-encrypted (re-encryption job out of scope for #14).
+
+Node alternative:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+#### 2. Local development (SQLite file, no Turso Cloud)
+
+No `TURSO_AUTH_TOKEN` needed for `file:` URLs.
+
+```bash
+mkdir -p .data
+```
+
+```text
+TURSO_DATABASE_URL=file:./.data/notes.db
+TURSO_AUTH_TOKEN=
+NOTES_ENCRYPTION_ACTIVE_KEY_VERSION=1
+NOTES_ENCRYPTION_KEY_V1=<from step 1>
+NOTES_IMAGE_STORAGE=local
+NOTES_LOCAL_UPLOAD_DIR=.data/uploads
+```
+
+After the implementation lands, run the repo migration script (e.g. `pnpm db:migrate` or boot-time migrate in `src/lib/notes/migrate.ts`) once before `pnpm dev`. Ensure `.data/` is in `.gitignore`.
+
+#### 3. Turso Cloud (production / shared dev DB)
+
+1. Install the CLI: [Turso quickstart](https://docs.turso.tech/cli/installation) (`brew install tursodatabase/tap/turso` or curl installer).
+2. Log in and create a database:
+
+```bash
+turso auth login
+turso db create my-notes --location <nearest-region>   # e.g. sjc, iad, fra
+turso db show my-notes --url                           # libsql://… URL
+turso db tokens create my-notes                        # auth token (secret)
+```
+
+3. Set env (production example):
+
+```text
+TURSO_DATABASE_URL=libsql://my-notes-<org>.turso.io
+TURSO_AUTH_TOKEN=<token from tokens create>
+NOTES_ENCRYPTION_ACTIVE_KEY_VERSION=1
+NOTES_ENCRYPTION_KEY_V1=<from step 1>
+NOTES_IMAGE_STORAGE=s3
+S3_BUCKET=…
+S3_REGION=auto
+S3_ACCESS_KEY_ID=…
+S3_SECRET_ACCESS_KEY=…
+S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com   # optional; R2/custom S3
+```
+
+Turso uses TLS for `libsql://` URLs. Use **parameterized** SQL only in application code.
+
+4. Apply schema: run the migration checked into the repo against this database (same SQL as [Turso schema](#turso-schema-suggested) below)—via migrate script, `turso db shell my-notes < migrations/….sql`, or CI step after deploy.
+
+#### 4. Playwright / e2e
+
+Use an isolated file DB and fixed test key in `playwright.config.ts` `webServer.env` (see implementation). Example:
+
+```text
+TURSO_DATABASE_URL=file:./.data/e2e-notes.db
+NOTES_ENCRYPTION_KEY_V1=<fixed test key committed only in playwright config or generated in globalSetup>
+NOTES_IMAGE_STORAGE=local
+```
+
+#### 5. Vercel checklist
+
+| Variable | Environments |
+|----------|----------------|
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Production (and Preview if previews should share notes DB) |
+| `NOTES_ENCRYPTION_*` | Production + Preview + Development (if using remote DB locally) |
+| `S3_*` or `NOTES_IMAGE_STORAGE=local` | Production: object storage; local dev: `local` |
+
+Redeploy after changing env vars. Do not expose any of these in `NEXT_PUBLIC_*`.
+
 ### Turso schema (suggested)
 
 ```sql
