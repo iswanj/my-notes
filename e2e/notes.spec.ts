@@ -196,6 +196,56 @@ test("T9: rich block", async ({ page }) => {
   await expect(page.locator('[data-testid="note-editor"]').getByText("A quoted line")).toBeVisible();
 });
 
+test("T26-dark: BlockNote editor follows dark color scheme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await newNoteButton(page).click();
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("Dark theme text");
+  const backgroundColor = await editor.evaluate((el) =>
+    getComputedStyle(el).backgroundColor,
+  );
+  expect(backgroundColor).not.toBe("rgb(255, 255, 255)");
+});
+
+test("T26-drag-menu: drag handle shows colors and delete", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await newNoteButton(page).click();
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("Block for side menu");
+  const paragraph = page
+    .locator('[data-testid="note-editor"] [data-content-type="paragraph"]')
+    .first();
+  await paragraph.hover();
+  const dragHandle = page.getByRole("button", { name: "Open block menu" });
+  await expect(dragHandle).toBeVisible({ timeout: 10_000 });
+  await dragHandle.click();
+  const menu = page.locator(".bn-drag-handle-menu").first();
+  await expect(menu).toBeVisible({ timeout: 10_000 });
+  await expect(menu.getByText(/delete/i)).toBeVisible();
+  await expect(menu.getByText(/color/i)).toBeVisible();
+});
+
+test("T26-sidebar-heading: list title strips ## prefix", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await newNoteButton(page).click();
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("## Sidebar title");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Body under heading");
+  await waitForAutosave(page);
+  await expect(page.getByRole("button", { name: "Sidebar title" })).toBeVisible();
+  await expect(
+    page.locator("aside").getByText("## Sidebar title"),
+  ).not.toBeVisible();
+});
+
 test("T11: migration", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.removeItem("notes-migration-done-v1");

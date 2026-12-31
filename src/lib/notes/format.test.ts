@@ -12,6 +12,10 @@ describe("displayTitle", () => {
   it("returns trimmed title", () => {
     assert.equal(displayTitle({ title: "  Hello  " }), "Hello");
   });
+
+  it("strips Markdown heading markers from stored titles", () => {
+    assert.equal(displayTitle({ title: "## Legacy title" }), "Legacy title");
+  });
 });
 
 describe("snippet", () => {
