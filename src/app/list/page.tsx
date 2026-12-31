@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { NotesApp } from "@/components/notes/notes-app";
 import { requireAuthorizedSession } from "@/lib/auth/session";
-import { listTreeForUser } from "@/lib/notes/tree-workspace";
+import { listTreeForUser } from "@/lib/notes/tree-service";
 
 export const instant = false;
 

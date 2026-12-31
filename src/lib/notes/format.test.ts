@@ -4,9 +4,9 @@ import { describe, it } from "node:test";
 import { displayTitle, snippet } from "./types";
 
 describe("displayTitle", () => {
-  it("returns Untitled for blank titles", () => {
-    assert.equal(displayTitle({ title: "" }), "Untitled");
-    assert.equal(displayTitle({ title: "   " }), "Untitled");
+  it("returns untitled for blank titles", () => {
+    assert.equal(displayTitle({ title: "" }), "untitled");
+    assert.equal(displayTitle({ title: "   " }), "untitled");
   });
 
   it("returns trimmed title", () => {

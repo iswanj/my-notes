@@ -1,12 +1,28 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
+
 import { requireAuthorizedSession } from "@/lib/auth/session";
 import {
+  consumeFailNextMutation,
+  forcedMutationFailure,
+} from "@/lib/notes/e2e-hooks";
+import {
+  createFolderForUser,
+  deleteFolderForUser,
+  renameFolderForUser,
+} from "@/lib/notes/folders-service";
+import {
+  createNoteForUser,
+  deleteNoteForUser,
   getNoteForUser,
   importLegacyNotesForUser,
   listNotesForUser,
+  renameNoteForUser,
   saveNoteForUser,
 } from "@/lib/notes/notes-service";
+import { listTreeForUser } from "@/lib/notes/tree-service";
 import type { NoteDetail, NoteListItem } from "@/lib/notes/types";
 import type {
   ActionResult,
@@ -14,14 +30,6 @@ import type {
   TreeNote,
   TreePayload,
 } from "@/lib/notes/tree-types";
-import {
-  createFolderForUser,
-  createNoteInTreeForUser,
-  deleteNoteFromTreeForUser,
-  listTreeForUser,
-  renameFolderForUser,
-  renameNoteForUser,
-} from "@/lib/notes/tree-workspace";
 
 function userId(session: Awaited<ReturnType<typeof requireAuthorizedSession>>) {
   const id = session.user.id;
@@ -29,6 +37,32 @@ function userId(session: Awaited<ReturnType<typeof requireAuthorizedSession>>) {
     throw new Error("Unauthorized");
   }
   return id;
+}
+
+function revalidateList() {
+  revalidatePath("/list");
+}
+
+async function runMutation<T>(
+  work: () => Promise<ActionResult<T>>,
+): Promise<ActionResult<T>> {
+  if (consumeFailNextMutation()) {
+    return forcedMutationFailure();
+  }
+  try {
+    const result = await work();
+    if (result.ok) {
+      revalidateList();
+    }
+    return result;
+  } catch (error) {
+    unstable_rethrow(error);
+    return {
+      ok: false,
+      code: "SERVER_ERROR",
+      message: "Could not update the tree.",
+    };
+  }
 }
 
 export async function listNotes(): Promise<NoteListItem[]> {
@@ -51,9 +85,10 @@ export async function createNote(options?: {
   folderId?: string | null;
 }): Promise<ActionResult<NoteDetail & { folderId: string | null }>> {
   const session = await requireAuthorizedSession();
-  return createNoteInTreeForUser(
-    userId(session),
-    options?.folderId ?? null,
+  return runMutation(() =>
+    createNoteForUser(userId(session), {
+      folderId: options?.folderId ?? null,
+    }),
   );
 }
 
@@ -61,9 +96,8 @@ export async function createFolder(options?: {
   parentId?: string | null;
 }): Promise<ActionResult<TreeFolder>> {
   const session = await requireAuthorizedSession();
-  return createFolderForUser(
-    userId(session),
-    options?.parentId ?? null,
+  return runMutation(() =>
+    createFolderForUser(userId(session), options?.parentId ?? null),
   );
 }
 
@@ -72,7 +106,9 @@ export async function renameFolder(input: {
   name: string;
 }): Promise<ActionResult<TreeFolder>> {
   const session = await requireAuthorizedSession();
-  return renameFolderForUser(userId(session), input.id, input.name);
+  return runMutation(() =>
+    renameFolderForUser(userId(session), input.id, input.name),
+  );
 }
 
 export async function renameNote(input: {
@@ -80,7 +116,16 @@ export async function renameNote(input: {
   title: string;
 }): Promise<ActionResult<TreeNote>> {
   const session = await requireAuthorizedSession();
-  return renameNoteForUser(userId(session), input.id, input.title);
+  return runMutation(() =>
+    renameNoteForUser(userId(session), input.id, input.title),
+  );
+}
+
+export async function deleteFolder(input: {
+  id: string;
+}): Promise<ActionResult<{ id: string }>> {
+  const session = await requireAuthorizedSession();
+  return runMutation(() => deleteFolderForUser(userId(session), input.id));
 }
 
 export async function saveNote(
@@ -88,12 +133,20 @@ export async function saveNote(
   data: { markdown: string; blocksJson?: string; imageIds?: string[] },
 ): Promise<NoteDetail | null> {
   const session = await requireAuthorizedSession();
-  return saveNoteForUser(userId(session), noteId, data);
+  const saved = await saveNoteForUser(userId(session), noteId, data);
+  if (saved) {
+    revalidateList();
+  }
+  return saved;
 }
 
 export async function deleteNote(noteId: string): Promise<boolean> {
   const session = await requireAuthorizedSession();
-  return deleteNoteFromTreeForUser(userId(session), noteId);
+  const deleted = await deleteNoteForUser(userId(session), noteId);
+  if (deleted) {
+    revalidateList();
+  }
+  return deleted;
 }
 
 export async function importLegacyNotes(
@@ -104,5 +157,7 @@ export async function importLegacyNotes(
   }>,
 ): Promise<NoteListItem[]> {
   const session = await requireAuthorizedSession();
-  return importLegacyNotesForUser(userId(session), legacy);
+  const imported = await importLegacyNotesForUser(userId(session), legacy);
+  revalidateList();
+  return imported;
 }

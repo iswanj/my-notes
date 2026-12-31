@@ -23,7 +23,7 @@ function stripAtxHeadingPrefix(title: string): string {
 
 export function displayTitle(note: Pick<NoteListItem, "title">): string {
   const trimmed = stripAtxHeadingPrefix(note.title);
-  return trimmed.length > 0 ? trimmed : "Untitled";
+  return trimmed.length > 0 ? trimmed : "untitled";
 }
 
 export function snippet(content: string, maxLen = 100): string {

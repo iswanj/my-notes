@@ -20,6 +20,9 @@ function isPublicPath(pathname: string) {
   if (process.env.E2E_AUTH_SECRET && pathname.startsWith("/api/test")) {
     return true;
   }
+  if (pathname.startsWith("/api/notes")) {
+    return true;
+  }
   return false;
 }
 

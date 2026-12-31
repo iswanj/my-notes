@@ -5,10 +5,32 @@ import {
   encryptNotePayload,
   type NoteEnvelopePayload,
 } from "./crypto";
-import { deriveSnippetFromMarkdown, deriveTitleFromMarkdown } from "./title";
-import { getTursoClient } from "./turso";
 import { getImageStorage } from "./images/storage";
+import { isRetryableWriteError, isUniqueConstraintError } from "./sql-errors";
+import { deriveSnippetFromMarkdown, deriveTitleFromMarkdown } from "./title";
+import {
+  branchNameTaken,
+  folderOwnedByUser,
+  listBranchSiblingNames,
+} from "./tree-siblings";
+import type { ActionResult } from "./tree-types";
+import { getTursoClient } from "./turso";
 import type { NoteDetail, NoteListItem } from "./types";
+import { getNextUntitledName } from "./untitled-name";
+
+const CREATE_RETRY_LIMIT = 8;
+
+function nextAvailableTitle(siblings: string[], desired: string): string {
+  const taken = new Set(siblings.map((name) => name.trim().toLowerCase()));
+  if (!taken.has(desired.trim().toLowerCase())) {
+    return desired.trim();
+  }
+  let suffix = 1;
+  while (taken.has(`${desired.trim()} ${suffix}`.toLowerCase())) {
+    suffix += 1;
+  }
+  return `${desired.trim()} ${suffix}`;
+}
 
 function emptyPayload(): NoteEnvelopePayload {
   return { markdown: "", blocksJson: JSON.stringify([]) };
@@ -62,35 +84,118 @@ export async function getNoteForUser(
   };
 }
 
+export async function cleanupNoteImagesForUser(
+  userGithubId: string,
+  noteId: string,
+): Promise<void> {
+  const db = await getTursoClient();
+  const images = await db.execute({
+    sql: `SELECT id, storage_key FROM note_images WHERE note_id = ? AND user_github_id = ?`,
+    args: [noteId, userGithubId],
+  });
+  const storage = getImageStorage();
+  for (const row of images.rows) {
+    const key = String((row as Record<string, unknown>).storage_key);
+    try {
+      await storage.delete(key);
+    } catch {
+      // Best-effort blob cleanup; row deletion still proceeds.
+    }
+  }
+  await db.execute({
+    sql: `DELETE FROM note_images WHERE note_id = ? AND user_github_id = ?`,
+    args: [noteId, userGithubId],
+  });
+}
+
 export async function createNoteForUser(
   userGithubId: string,
-): Promise<NoteDetail> {
-  const id = crypto.randomUUID();
-  const now = new Date().toISOString();
-  const payload = emptyPayload();
-  const { ciphertext, iv, keyVersion } = encryptNotePayload(payload);
+  options?: { folderId?: string | null; title?: string },
+): Promise<ActionResult<NoteDetail & { folderId: string | null; title: string }>> {
+  const folderId = options?.folderId ?? null;
   const db = await getTursoClient();
-  await db.execute({
-    sql: `INSERT INTO notes (id, user_github_id, title_derived, snippet_derived, ciphertext, iv, key_version, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      id,
-      userGithubId,
-      "untitled",
-      "",
-      ciphertext,
-      iv,
-      keyVersion,
-      now,
-    ],
-  });
+  if (folderId && !(await folderOwnedByUser(db, userGithubId, folderId))) {
+    return { ok: false, code: "NOT_FOUND", message: "Folder not found." };
+  }
+
+  for (let attempt = 0; attempt < CREATE_RETRY_LIMIT; attempt += 1) {
+    let tx: Awaited<ReturnType<typeof db.transaction>> | null = null;
+    try {
+      tx = await db.transaction("write");
+      const siblings = await listBranchSiblingNames(tx, userGithubId, folderId);
+      const requested = options?.title?.trim();
+      const title = requested
+        ? nextAvailableTitle(siblings, requested)
+        : getNextUntitledName(siblings);
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      const payload = emptyPayload();
+      const { ciphertext, iv, keyVersion } = encryptNotePayload(payload);
+      await tx.execute({
+        sql: `INSERT INTO notes (
+                id, user_github_id, folder_id, title, title_derived, snippet_derived,
+                ciphertext, iv, key_version, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          id,
+          userGithubId,
+          folderId,
+          title,
+          title,
+          "",
+          ciphertext,
+          iv,
+          keyVersion,
+          now,
+        ],
+      });
+      const duplicate = await tx.execute({
+        sql:
+          folderId === null
+            ? `SELECT id FROM notes
+               WHERE user_github_id = ? AND folder_id IS NULL AND lower(title) = lower(?)`
+            : `SELECT id FROM notes
+               WHERE user_github_id = ? AND folder_id = ? AND lower(title) = lower(?)`,
+        args:
+          folderId === null
+            ? [userGithubId, title]
+            : [userGithubId, folderId, title],
+      });
+      if (duplicate.rows.length > 1) {
+        await tx.rollback();
+        continue;
+      }
+      await tx.commit();
+      return {
+        ok: true,
+        data: {
+          id,
+          title,
+          snippet: "",
+          updatedAt: now,
+          markdown: "",
+          blocksJson: payload.blocksJson ?? JSON.stringify([]),
+          folderId,
+        },
+      };
+    } catch (error) {
+      try {
+        await tx?.rollback();
+      } catch {
+        // Transaction may already be closed.
+      }
+      if (isRetryableWriteError(error) && attempt < CREATE_RETRY_LIMIT - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 15 * (attempt + 1)));
+        continue;
+      }
+      throw error;
+    }
+  }
+
   return {
-    id,
-    title: "untitled",
-    snippet: "",
-    updatedAt: now,
-    markdown: "",
-    blocksJson: payload.blocksJson ?? JSON.stringify([]),
+    ok: false,
+    code: "NAME_CONFLICT",
+    message: "Could not allocate a unique untitled name.",
   };
 }
 
@@ -144,25 +249,84 @@ export async function deleteNoteForUser(
   userGithubId: string,
   noteId: string,
 ): Promise<boolean> {
+  await cleanupNoteImagesForUser(userGithubId, noteId);
   const db = await getTursoClient();
-  const images = await db.execute({
-    sql: `SELECT id, storage_key FROM note_images WHERE note_id = ? AND user_github_id = ?`,
-    args: [noteId, userGithubId],
-  });
-  const storage = getImageStorage();
-  for (const row of images.rows) {
-    const key = String((row as Record<string, unknown>).storage_key);
-    await storage.delete(key);
-  }
-  await db.execute({
-    sql: `DELETE FROM note_images WHERE note_id = ? AND user_github_id = ?`,
-    args: [noteId, userGithubId],
-  });
   const result = await db.execute({
     sql: `DELETE FROM notes WHERE id = ? AND user_github_id = ?`,
     args: [noteId, userGithubId],
   });
   return (result.rowsAffected ?? 0) > 0;
+}
+
+export async function renameNoteForUser(
+  userGithubId: string,
+  noteId: string,
+  title: string,
+): Promise<
+  ActionResult<{
+    id: string;
+    folderId: string | null;
+    title: string;
+    snippet: string;
+    updatedAt: string;
+  }>
+> {
+  const trimmed = title.trim();
+  if (!trimmed) {
+    return { ok: false, code: "INVALID_NAME", message: "Name cannot be empty." };
+  }
+  const db = await getTursoClient();
+  const existing = await db.execute({
+    sql: `SELECT id, folder_id, title, snippet_derived, updated_at
+          FROM notes WHERE id = ? AND user_github_id = ?`,
+    args: [noteId, userGithubId],
+  });
+  const row = existing.rows[0] as Record<string, unknown> | undefined;
+  if (!row) {
+    return { ok: false, code: "NOT_FOUND", message: "Note not found." };
+  }
+  const folderId =
+    row.folder_id === null || row.folder_id === undefined
+      ? null
+      : String(row.folder_id);
+  if (
+    await branchNameTaken(db, userGithubId, folderId, trimmed, {
+      kind: "note",
+      id: noteId,
+    })
+  ) {
+    return {
+      ok: false,
+      code: "NAME_CONFLICT",
+      message: "A sibling already uses that name.",
+    };
+  }
+  const now = new Date().toISOString();
+  try {
+    await db.execute({
+      sql: `UPDATE notes SET title = ?, updated_at = ? WHERE id = ? AND user_github_id = ?`,
+      args: [trimmed, now, noteId, userGithubId],
+    });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return {
+        ok: false,
+        code: "NAME_CONFLICT",
+        message: "A sibling already uses that name.",
+      };
+    }
+    throw error;
+  }
+  return {
+    ok: true,
+    data: {
+      id: noteId,
+      folderId,
+      title: trimmed,
+      snippet: String(row.snippet_derived ?? ""),
+      updatedAt: now,
+    },
+  };
 }
 
 export async function importLegacyNotesForUser(
@@ -175,13 +339,16 @@ export async function importLegacyNotesForUser(
 ): Promise<NoteListItem[]> {
   const created: NoteListItem[] = [];
   for (const item of legacy) {
-    const title = item.title.trim() || "Untitled";
+    const title = item.title.trim() || "untitled";
     const markdown =
       item.content.trim().length > 0
         ? `# ${title}\n\n${item.content}`
         : `# ${title}`;
-    const detail = await createNoteForUser(userGithubId);
-    const saved = await saveNoteForUser(userGithubId, detail.id, {
+    const detail = await createNoteForUser(userGithubId, { title });
+    if (!detail.ok) {
+      continue;
+    }
+    const saved = await saveNoteForUser(userGithubId, detail.data.id, {
       markdown,
       blocksJson: undefined,
     });
@@ -190,7 +357,7 @@ export async function importLegacyNotesForUser(
         const db = await getTursoClient();
         await db.execute({
           sql: `UPDATE notes SET updated_at = ? WHERE id = ?`,
-          args: [item.updatedAt, detail.id],
+          args: [item.updatedAt, detail.data.id],
         });
         saved.updatedAt = item.updatedAt;
       }
@@ -209,6 +376,5 @@ export async function resetNotesDatabase(): Promise<void> {
   const db = await getTursoClient();
   await db.execute("DELETE FROM note_images");
   await db.execute("DELETE FROM notes");
-  const { resetTreeWorkspace } = await import("./tree-workspace");
-  await resetTreeWorkspace();
+  await db.execute("DELETE FROM folders");
 }
