@@ -13,6 +13,7 @@ description: Review factory spec or code pull requests against the issue and mer
 6. Post a GitHub review:
    - Request changes for blocking issues, with inline comments where possible.
    - Comment when the work is ready for human review.
+   - If the integration cannot submit a PR review (403), post the same body as a **pull request conversation comment** instead; the orchestrator treats either as lead review when the marker below is present.
 7. Include this marker in the review body:
 
 ```

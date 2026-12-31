@@ -321,6 +321,7 @@ async function processIssue(
 
   if (implGate === "open-impl" && implOpen) {
     const reviews = await listReviews(implOpen.number);
+    const implPullComments = await listComments(implOpen.number);
     if (hasChangesRequested(reviews)) {
       await moveState(config, issue, "addressing-review");
       await launchOrResume({
@@ -346,7 +347,7 @@ async function processIssue(
     }
 
     await moveState(config, issue, "code-review");
-    if (!hasLeadReview(reviews)) {
+    if (!hasLeadReview(reviews, implPullComments)) {
       await launchOrResume({
         config,
         issue,
@@ -436,6 +437,7 @@ async function processIssue(
 
   if (specOpen) {
     const reviews = await listReviews(specOpen.number);
+    const specPullComments = await listComments(specOpen.number);
     if (hasChangesRequested(reviews)) {
       await moveState(config, issue, "addressing-review");
       await launchOrResume({
@@ -461,7 +463,7 @@ async function processIssue(
     }
 
     await moveState(config, issue, "spec-review");
-    if (!hasLeadReview(reviews)) {
+    if (!hasLeadReview(reviews, specPullComments)) {
       await launchOrResume({
         config,
         issue,

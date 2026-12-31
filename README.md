@@ -31,6 +31,44 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
+## Notes storage (Turso + encryption)
+
+Server-backed notes use Turso (`@libsql/client`) and **application-level AES-256-GCM** for note bodies. Full schema and behavior: [`docs/specs/14-blocknote-turso-editor.md`](docs/specs/14-blocknote-turso-editor.md).
+
+### Quick local setup
+
+1. Copy `.env.example` to `.env.local` and fill Auth.js vars (see spec #16).
+2. Generate an encryption key and add Turso settings:
+
+```bash
+openssl rand -base64 32
+mkdir -p .data
+```
+
+```text
+TURSO_DATABASE_URL=file:./.data/notes.db
+TURSO_AUTH_TOKEN=
+NOTES_ENCRYPTION_ACTIVE_KEY_VERSION=1
+NOTES_ENCRYPTION_KEY_V1=<paste openssl output>
+NOTES_IMAGE_STORAGE=local
+NOTES_LOCAL_UPLOAD_DIR=.data/uploads
+```
+
+3. After the Turso migration ships with the feature, run the project migrate command once, then `pnpm dev`.
+
+### Turso Cloud + Vercel
+
+Create a database and token with the [Turso CLI](https://docs.turso.tech/cli/installation):
+
+```bash
+turso auth login
+turso db create my-notes --location <region>
+turso db show my-notes --url
+turso db tokens create my-notes
+```
+
+Set `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and the same `NOTES_ENCRYPTION_*` values in Vercel environment variables. Step-by-step operator notes (keys, R2/S3, e2e): **Database and encryption setup** in the spec above.
+
 ## Tests
 
 ```bash
