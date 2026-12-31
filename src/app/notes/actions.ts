@@ -1,18 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { unstable_rethrow } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 
+import { auth } from "@/auth";
+import { authorizeSession } from "@/lib/auth/session-guard";
 import { requireAuthorizedSession } from "@/lib/auth/session";
+import {
+  createFolderForSession,
+  renameFolderForSession,
+} from "@/lib/notes/folder-action";
 import {
   consumeFailNextMutation,
   forcedMutationFailure,
 } from "@/lib/notes/e2e-hooks";
-import {
-  createFolderForUser,
-  deleteFolderForUser,
-  renameFolderForUser,
-} from "@/lib/notes/folders-service";
+import { deleteFolderForUser } from "@/lib/notes/folders-service";
 import {
   createNoteForUser,
   deleteNoteForUser,
@@ -92,12 +94,23 @@ export async function createNote(options?: {
   );
 }
 
+function redirectIfDenied(session: Awaited<ReturnType<typeof auth>>) {
+  const gate = authorizeSession(session);
+  if (!gate.ok && gate.reason === "unauthenticated") {
+    redirect("/?callbackUrl=/list");
+  }
+  if (!gate.ok) {
+    redirect("/?unauthorized=1");
+  }
+}
+
 export async function createFolder(options?: {
   parentId?: string | null;
 }): Promise<ActionResult<TreeFolder>> {
-  const session = await requireAuthorizedSession();
+  const session = await auth();
+  redirectIfDenied(session);
   return runMutation(() =>
-    createFolderForUser(userId(session), options?.parentId ?? null),
+    createFolderForSession(session, options?.parentId ?? null),
   );
 }
 
@@ -105,9 +118,10 @@ export async function renameFolder(input: {
   id: string;
   name: string;
 }): Promise<ActionResult<TreeFolder>> {
-  const session = await requireAuthorizedSession();
+  const session = await auth();
+  redirectIfDenied(session);
   return runMutation(() =>
-    renameFolderForUser(userId(session), input.id, input.name),
+    renameFolderForSession(session, input.id, input.name),
   );
 }
 

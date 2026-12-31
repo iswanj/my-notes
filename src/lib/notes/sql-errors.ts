@@ -18,6 +18,7 @@ export function isRetryableWriteError(error: unknown): boolean {
   return (
     isUniqueConstraintError(error) ||
     /sqlite_busy/i.test(message) ||
-    /database is locked/i.test(message)
+    /database is locked/i.test(message) ||
+    /sql statements in progress/i.test(message)
   );
 }

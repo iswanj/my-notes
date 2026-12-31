@@ -11,6 +11,21 @@ function readSql(filename: string): string {
   );
 }
 
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error);
+}
+
+function isDuplicateSchemaError(error: unknown): boolean {
+  const message = errorMessage(error);
+  return (
+    /duplicate column name/i.test(message) ||
+    /already exists/i.test(message)
+  );
+}
+
 async function executeSqlScript(db: Client, sql: string): Promise<void> {
   const statements = sql
     .split(";")
@@ -32,12 +47,38 @@ async function columnExists(
   );
 }
 
+async function addColumnIfMissing(
+  db: Client,
+  table: string,
+  column: string,
+  ddl: string,
+): Promise<void> {
+  if (await columnExists(db, table, column)) {
+    return;
+  }
+  try {
+    await db.execute(ddl);
+  } catch (error) {
+    if (isDuplicateSchemaError(error) && (await columnExists(db, table, column))) {
+      return;
+    }
+    throw error;
+  }
+}
+
 async function migrationApplied(db: Client, id: string): Promise<boolean> {
-  const result = await db.execute({
-    sql: `SELECT id FROM schema_migrations WHERE id = ?`,
-    args: [id],
-  });
-  return result.rows.length > 0;
+  try {
+    const result = await db.execute({
+      sql: `SELECT id FROM schema_migrations WHERE id = ?`,
+      args: [id],
+    });
+    return result.rows.length > 0;
+  } catch (error) {
+    if (/no such table/i.test(errorMessage(error))) {
+      return false;
+    }
+    throw error;
+  }
 }
 
 async function recordMigration(db: Client, id: string): Promise<void> {
@@ -63,16 +104,18 @@ export async function migrateNotesDatabase(db: Client): Promise<void> {
 
   if (!(await migrationApplied(db, "002_tree_phase_a"))) {
     await executeSqlScript(db, readSql("002_tree.sql"));
-    if (!(await columnExists(db, "notes", "folder_id"))) {
-      await db.execute(
-        `ALTER TABLE notes ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE CASCADE`,
-      );
-    }
-    if (!(await columnExists(db, "notes", "title"))) {
-      await db.execute(
-        `ALTER TABLE notes ADD COLUMN title TEXT NOT NULL DEFAULT 'untitled'`,
-      );
-    }
+    await addColumnIfMissing(
+      db,
+      "notes",
+      "folder_id",
+      `ALTER TABLE notes ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE CASCADE`,
+    );
+    await addColumnIfMissing(
+      db,
+      "notes",
+      "title",
+      `ALTER TABLE notes ADD COLUMN title TEXT NOT NULL DEFAULT 'untitled'`,
+    );
     await db.execute(
       `CREATE INDEX IF NOT EXISTS notes_user_folder ON notes(user_github_id, folder_id)`,
     );
@@ -85,7 +128,13 @@ export async function migrateNotesDatabase(db: Client): Promise<void> {
   }
 
   if (!(await migrationApplied(db, "002_tree_phase_c"))) {
-    await executeSqlScript(db, readSql("002_tree_unique.sql"));
+    try {
+      await executeSqlScript(db, readSql("002_tree_unique.sql"));
+    } catch (error) {
+      if (!isDuplicateSchemaError(error)) {
+        throw error;
+      }
+    }
     await recordMigration(db, "002_tree_phase_c");
   }
 }

@@ -122,6 +122,7 @@ export async function createNoteForUser(
     let tx: Awaited<ReturnType<typeof db.transaction>> | null = null;
     try {
       tx = await db.transaction("write");
+      await tx.execute("PRAGMA foreign_keys = ON");
       const siblings = await listBranchSiblingNames(tx, userGithubId, folderId);
       const requested = options?.title?.trim();
       const title = requested

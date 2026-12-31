@@ -8,6 +8,7 @@ import { enableForeignKeys, migrateNotesDatabase } from "./migrate";
 
 let client: Client | null = null;
 let migrated = false;
+let migratePromise: Promise<void> | null = null;
 
 function getDatabaseUrl(): string {
   const url = process.env.TURSO_DATABASE_URL;
@@ -17,6 +18,23 @@ function getDatabaseUrl(): string {
     );
   }
   return url;
+}
+
+async function migrateOnce(db: Client): Promise<void> {
+  if (migrated) {
+    return;
+  }
+  if (!migratePromise) {
+    migratePromise = migrateNotesDatabase(db)
+      .then(() => {
+        migrated = true;
+      })
+      .catch((error) => {
+        migratePromise = null;
+        throw error;
+      });
+  }
+  await migratePromise;
 }
 
 export async function getTursoClient(): Promise<Client> {
@@ -31,12 +49,9 @@ export async function getTursoClient(): Promise<Client> {
       url,
       ...(authToken ? { authToken } : {}),
     });
+    await enableForeignKeys(client);
   }
-  await enableForeignKeys(client);
-  if (!migrated) {
-    await migrateNotesDatabase(client);
-    migrated = true;
-  }
+  await migrateOnce(client);
   return client;
 }
 
@@ -44,4 +59,5 @@ export function resetTursoClientForTests(): void {
   client?.close();
   client = null;
   migrated = false;
+  migratePromise = null;
 }

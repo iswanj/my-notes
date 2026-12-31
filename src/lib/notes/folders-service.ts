@@ -40,6 +40,7 @@ export async function createFolderForUser(
     let tx: Awaited<ReturnType<typeof db.transaction>> | null = null;
     try {
       tx = await db.transaction("write");
+      await tx.execute("PRAGMA foreign_keys = ON");
       const siblings = await listBranchSiblingNames(tx, userGithubId, parentId);
       const name = getNextUntitledName(siblings);
       const id = crypto.randomUUID();
@@ -201,6 +202,7 @@ export async function deleteFolderForUser(
 
   const tx = await db.transaction("write");
   try {
+    await tx.execute("PRAGMA foreign_keys = ON");
     await tx.execute({
       sql: `DELETE FROM folders WHERE id = ? AND user_github_id = ?`,
       args: [folderId, userGithubId],

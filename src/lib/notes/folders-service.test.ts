@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import type { Session } from "next-auth";
 
 process.env.TURSO_AUTH_TOKEN = "";
 process.env.NOTES_ENCRYPTION_ACTIVE_KEY_VERSION = "1";
@@ -18,6 +19,8 @@ describe("folders service", () => {
   let createNoteForUser: typeof import("./notes-service").createNoteForUser;
   let listTreeForUser: typeof import("./tree-service").listTreeForUser;
   let resetTursoClientForTests: typeof import("./turso").resetTursoClientForTests;
+  let createFolderForSession: typeof import("./folder-action").createFolderForSession;
+  let renameFolderForSession: typeof import("./folder-action").renameFolderForSession;
 
   before(async () => {
     ({ createFolderForUser, deleteFolderForUser, renameFolderForUser } =
@@ -25,11 +28,76 @@ describe("folders service", () => {
     ({ createNoteForUser } = await import("./notes-service"));
     ({ listTreeForUser } = await import("./tree-service"));
     ({ resetTursoClientForTests } = await import("./turso"));
+    ({ createFolderForSession, renameFolderForSession } = await import(
+      "./folder-action"
+    ));
     resetTursoClientForTests();
   });
 
   after(() => {
     resetTursoClientForTests();
+  });
+
+  it("lets concurrent folder and note creates succeed on an unmigrated DB", async () => {
+    const userId = "user-cold-migrate";
+    const [folderA, folderB, noteA, noteB] = await Promise.all([
+      createFolderForUser(userId, null),
+      createFolderForUser(userId, null),
+      createNoteForUser(userId),
+      createNoteForUser(userId),
+    ]);
+
+    assert.equal(folderA.ok, true);
+    assert.equal(folderB.ok, true);
+    assert.equal(noteA.ok, true);
+    assert.equal(noteB.ok, true);
+    if (!folderA.ok || !folderB.ok || !noteA.ok || !noteB.ok) {
+      return;
+    }
+
+    const names = [
+      folderA.data.name,
+      folderB.data.name,
+      noteA.data.title,
+      noteB.data.title,
+    ].sort();
+    assert.deepEqual(names, [
+      "untitled",
+      "untitled 1",
+      "untitled 2",
+      "untitled 3",
+    ]);
+  });
+
+  it("rejects createFolder and renameFolder before Turso writes when session is denied", async () => {
+    process.env.AUTH_ALLOWED_GITHUB_LOGINS = "e2e-user";
+    process.env.AUTH_ALLOWED_GITHUB_IDS = "42";
+
+    const missing = await createFolderForSession(null);
+    assert.equal(missing.ok, false);
+    if (!missing.ok) {
+      assert.equal(missing.code, "UNAUTHORIZED");
+    }
+
+    const deniedSession = {
+      user: { id: "99", name: "intruder" },
+      expires: new Date(Date.now() + 60_000).toISOString(),
+    } as Session;
+    const forbidden = await createFolderForSession(deniedSession);
+    assert.equal(forbidden.ok, false);
+    if (!forbidden.ok) {
+      assert.equal(forbidden.code, "FORBIDDEN");
+    }
+
+    const renamed = await renameFolderForSession(null, "folder-1", "Nope");
+    assert.equal(renamed.ok, false);
+    if (!renamed.ok) {
+      assert.equal(renamed.code, "UNAUTHORIZED");
+    }
+
+    const deniedTree = await listTreeForUser("99");
+    assert.equal(deniedTree.folders.length, 0);
+    assert.equal(deniedTree.notes.length, 0);
   });
 
   it("rejects empty rename values", async () => {
