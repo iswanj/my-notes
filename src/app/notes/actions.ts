@@ -1,7 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-
 import { requireAuthorizedSession } from "@/lib/auth/session";
 import {
   getNoteForUser,
@@ -53,28 +51,20 @@ export async function createNote(options?: {
   folderId?: string | null;
 }): Promise<ActionResult<NoteDetail & { folderId: string | null }>> {
   const session = await requireAuthorizedSession();
-  const result = await createNoteInTreeForUser(
+  return createNoteInTreeForUser(
     userId(session),
     options?.folderId ?? null,
   );
-  if (result.ok) {
-    revalidatePath("/list");
-  }
-  return result;
 }
 
 export async function createFolder(options?: {
   parentId?: string | null;
 }): Promise<ActionResult<TreeFolder>> {
   const session = await requireAuthorizedSession();
-  const result = await createFolderForUser(
+  return createFolderForUser(
     userId(session),
     options?.parentId ?? null,
   );
-  if (result.ok) {
-    revalidatePath("/list");
-  }
-  return result;
 }
 
 export async function renameFolder(input: {
@@ -82,15 +72,7 @@ export async function renameFolder(input: {
   name: string;
 }): Promise<ActionResult<TreeFolder>> {
   const session = await requireAuthorizedSession();
-  const result = await renameFolderForUser(
-    userId(session),
-    input.id,
-    input.name,
-  );
-  if (result.ok) {
-    revalidatePath("/list");
-  }
-  return result;
+  return renameFolderForUser(userId(session), input.id, input.name);
 }
 
 export async function renameNote(input: {
@@ -98,15 +80,7 @@ export async function renameNote(input: {
   title: string;
 }): Promise<ActionResult<TreeNote>> {
   const session = await requireAuthorizedSession();
-  const result = await renameNoteForUser(
-    userId(session),
-    input.id,
-    input.title,
-  );
-  if (result.ok) {
-    revalidatePath("/list");
-  }
-  return result;
+  return renameNoteForUser(userId(session), input.id, input.title);
 }
 
 export async function saveNote(
@@ -119,11 +93,7 @@ export async function saveNote(
 
 export async function deleteNote(noteId: string): Promise<boolean> {
   const session = await requireAuthorizedSession();
-  const deleted = await deleteNoteFromTreeForUser(userId(session), noteId);
-  if (deleted) {
-    revalidatePath("/list");
-  }
-  return deleted;
+  return deleteNoteFromTreeForUser(userId(session), noteId);
 }
 
 export async function importLegacyNotes(

@@ -34,7 +34,6 @@ import {
 import { displayTitle } from "@/lib/notes/types";
 import type { NoteDetail } from "@/lib/notes/types";
 import type { TreeFolder, TreeNote, TreePayload } from "@/lib/notes/tree-types";
-import { getNextUntitledName } from "@/lib/notes/untitled-name";
 
 type NotesAppProps = {
   user: {
@@ -44,21 +43,6 @@ type NotesAppProps = {
   };
   initialTree: TreePayload;
 };
-
-function siblingNames(
-  folders: TreeFolder[],
-  notes: TreeNote[],
-  parentId: string | null,
-): string[] {
-  return [
-    ...folders
-      .filter((folder) => folder.parentId === parentId)
-      .map((folder) => folder.name),
-    ...notes
-      .filter((note) => note.folderId === parentId)
-      .map((note) => note.title),
-  ];
-}
 
 export function NotesApp({ initialTree }: NotesAppProps) {
   const [folders, setFolders] = useState<TreeFolder[]>(initialTree.folders);
@@ -172,32 +156,17 @@ export function NotesApp({ initialTree }: NotesAppProps) {
 
   const handleAddFolder = useCallback(async () => {
     setTreeError(null);
-    const optimisticName = getNextUntitledName(
-      siblingNames(folders, notes, addParentId),
-    );
-    const tempId = `temp-folder-${crypto.randomUUID()}`;
-    const optimistic: TreeFolder = {
-      id: tempId,
-      parentId: addParentId,
-      name: optimisticName,
-      sortOrder: folders.length,
-      updatedAt: new Date().toISOString(),
-    };
-    setFolders((current) => [...current, optimistic]);
     if (addParentId) {
       setExpandedFolderIds((current) => new Set(current).add(addParentId));
     }
     const result = await createFolder({ parentId: addParentId });
     if (!result.ok) {
-      setFolders((current) => current.filter((folder) => folder.id !== tempId));
       setTreeError(result.message);
       return;
     }
-    setFolders((current) =>
-      current.map((folder) => (folder.id === tempId ? result.data : folder)),
-    );
+    setFolders((current) => [...current, result.data]);
     setExpandedFolderIds((current) => new Set(current).add(result.data.id));
-  }, [addParentId, folders, notes]);
+  }, [addParentId]);
 
   const handleAddNote = useCallback(async () => {
     setTreeError(null);

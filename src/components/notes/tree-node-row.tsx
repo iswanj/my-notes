@@ -150,6 +150,10 @@ export function TreeNodeRow({
         type="button"
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-400 opacity-100 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-300 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
         aria-label={kind === "folder" ? "Rename folder" : "Rename note"}
+        onMouseDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();

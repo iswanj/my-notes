@@ -314,10 +314,11 @@ test("T18b: sibling collision across folder and note", async ({ page }) => {
   await expect(folder).toBeVisible();
   await page.getByRole("button", { name: "Rename folder" }).click();
   const renameInput = page.getByRole("textbox", { name: "Rename folder" });
-  await renameInput.fill("untitled");
+  await renameInput.fill("Untitled");
   await renameInput.press("Enter");
-  await expect(folder).toHaveText(/untitled/, { timeout: 10_000 });
-  await folder.click();
+  await expect(
+    page.getByTestId("tree-folder").filter({ hasText: "Untitled" }),
+  ).toBeVisible({ timeout: 10_000 });
   await addNoteButton(page).click();
   await expect(treeNote(page, "untitled 1")).toBeVisible({ timeout: 10_000 });
 });
