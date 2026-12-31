@@ -17,7 +17,7 @@ In scope:
 - **Server persistence** via Next.js **Server Actions** (preferred) and/or route handlers; remove Dexie/IndexedDB as the source of truth for notes.
 - Turso schema + migrations (SQL checked into repo); parameterized queries only; TLS for remote Turso URLs.
 - **Encrypted storage envelope** for note body data (`blocks_json` + exported Markdown/MDX-compatible string + image reference metadata) using AES-256-GCM, with per-row `iv`, `key_version`, and support for multiple key versions (rotation-ready).
-- Plaintext **`title_derived`** column for list sorting/display without decrypting every row (documented tradeoff; full payload remains encrypted).
+- Plaintext **`title_derived`** and **`snippet_derived`** columns for list UI without decrypting every row (documented tradeoff; full body remains in the ciphertext envelope).
 - **Image uploads**: validated `POST` route, binaries in object storage (S3-compatible / R2 in production; local filesystem adapter for dev/e2e), URLs served back to BlockNote; delete note removes Turso row and **best-effort** cleanup of that note’s uploaded images.
 - **Markdown round-trip**: save using BlockNote `blocksToMarkdownLossy` (or current API equivalent); reopen with `tryParseMarkdownToBlocks` plus retained `blocks_json` when present; document known lossy cases in code comments.
 - **Legacy migration UX**: detect prior IndexedDB notes; offer import to Turso (per user session) then clear local DB / set completion flag; allow dismiss (“keep local only” with warning that server is canonical).
@@ -44,7 +44,7 @@ Out of scope:
 
 4. **Server persistence** — Given edits in the editor, when autosave completes (see implementation notes), then a Turso row exists for the note tied to the user’s GitHub id, `updated_at` advances, and reloading `/list` shows the same content without corruption.
 
-5. **Encryption at rest (app layer)** — Given `NOTES_ENCRYPTION_ACTIVE_KEY_VERSION` and the matching `NOTES_ENCRYPTION_KEY_V*` env var are set, when a note is saved, then the Turso row stores ciphertext + iv + key_version for the encrypted envelope, **`title_derived` may be plaintext**, Turso auth token and encryption keys are not present in client bundles (verify via build: no `TURSO_*` / `NOTES_ENCRYPTION_*` in client chunks), and decrypt-on-read occurs only on the server.
+5. **Encryption at rest (app layer)** — Given `NOTES_ENCRYPTION_ACTIVE_KEY_VERSION` and the matching `NOTES_ENCRYPTION_KEY_V*` env var are set, when a note is saved, then the Turso row stores ciphertext + iv + key_version for the encrypted envelope, **`title_derived` / `snippet_derived` may be plaintext** for list UI, Turso auth token and encryption keys are not present in client bundles (verify via build: no `TURSO_*` / `NOTES_ENCRYPTION_*` in client chunks), and full-body decrypt-on-read occurs only on the server (e.g. `getNote`), not for list.
 
 6. **Delete** — Given a note with images, when the user confirms delete, then the Turso note row is removed, associated image objects are deleted or marked for cleanup per implementation, and the list updates accordingly after reload.
 
@@ -68,7 +68,7 @@ Out of scope:
 | Field | Source |
 |-------|--------|
 | Title | `title_derived` from server (same rules as `displayTitle`: trim; empty → **Untitled**) |
-| Snippet | Plaintext snippet derived server-side from decrypted Markdown or `title_derived` + first line (reuse `snippet()` rules on a short plaintext extract, max ~100 chars) |
+| Snippet | Plaintext `snippet_derived` from server (computed on save from editor plaintext/Markdown using existing `snippet()` rules, max ~100 chars; same column as list query—no per-row decrypt for list) |
 | Updated | `updated_at` formatted like today (`formatUpdatedAt`) |
 | Order | `updated_at` descending |
 
@@ -130,6 +130,8 @@ Keep existing Auth.js and E2E vars separate (`AUTH_*`, `E2E_AUTH_SECRET` — use
 
 **Playwright** (`playwright.config.ts` `webServer.env`): set `TURSO_DATABASE_URL=file:./.data/e2e-notes.db`, generate or fix a test `NOTES_ENCRYPTION_KEY_V1`, `NOTES_IMAGE_STORAGE=local`, and run DB migrate before dev server if needed.
 
+**Encryption required:** Production and Playwright `webServer` must set `NOTES_ENCRYPTION_KEY_V*` for the active `NOTES_ENCRYPTION_ACTIVE_KEY_VERSION`. When `TURSO_DATABASE_URL` is configured, the server must **fail fast at startup** (or first notes module import) if the active encryption key is missing—do not persist notes in plaintext.
+
 ### Turso schema (suggested)
 
 ```sql
@@ -137,6 +139,7 @@ CREATE TABLE notes (
   id TEXT PRIMARY KEY,
   user_github_id TEXT NOT NULL,
   title_derived TEXT NOT NULL,
+  snippet_derived TEXT NOT NULL DEFAULT '',
   ciphertext BLOB NOT NULL,
   iv BLOB NOT NULL,
   key_version INTEGER NOT NULL,
@@ -174,14 +177,18 @@ Server-only module `src/lib/notes/crypto.ts`:
 | `src/lib/notes/turso.ts` | Singleton `@libsql/client`; server-only import guard |
 | `src/lib/notes/crypto.ts` | Encrypt/decrypt envelope |
 | `src/lib/notes/notes-service.ts` | CRUD with `user_github_id` scoping from session |
-| `src/lib/notes/title.ts` | Derive `title_derived` from Markdown or first block |
+| `src/lib/notes/title.ts` | Derive `title_derived` and `snippet_derived` from Markdown/blocks on save |
 | `src/lib/notes/images/storage.ts` | `LocalImageStorage` / `S3ImageStorage` interface |
 | `src/app/notes/actions.ts` | `"use server"` — `listNotes`, `getNote`, `createNote`, `saveNote`, `deleteNote`, `importLegacyNotes` |
 | `src/app/api/notes/images/route.ts` | `POST` multipart upload; session + allowlist |
 
 Replace `src/lib/notes/notes-repository.ts` Dexie implementation with server action calls from client components (thin client wrapper optional).
 
-**Authorization**: Every action calls `requireAuthorizedSession()` (or equivalent) and filters by `session.user` GitHub id / `sub` consistently.
+**Authorization**: Every action calls `requireAuthorizedSession()` (or equivalent) and scopes rows by **`session.user.id`** — the GitHub numeric user id string set from Auth.js `token.sub` (same identifier family as `AUTH_ALLOWED_GITHUB_IDS` in `src/lib/auth/allowlist.ts`). Store it in `user_github_id`.
+
+### Create note before edit/upload
+
+**New Note** must call the `createNote` Server Action **immediately** when activated (same as today’s client flow with IndexedDB), select the returned id, then mount the BlockNote editor. Image `POST` requires a persisted `noteId`; do not defer row creation until first autosave.
 
 ### BlockNote integration
 
@@ -229,6 +236,7 @@ Document in `block-note-editor.tsx` or `notes-service.ts`: tables, custom blocks
 - `e2e/notes.spec.ts` — new selectors and waits.
 - `e2e/factory-board.spec.ts` — only if copy/landmarks change.
 - `.gitignore` — `.data/` for local DB/uploads.
+- **`README.md`** — Deployment checklist (implementation PR): Turso URL/token, encryption key generation, image storage mode, Vercel env vars, local `file:` dev setup.
 
 ### Future: Turso BYOK
 
@@ -260,7 +268,7 @@ Comment in `crypto.ts` or `README`: migrating to Turso-managed encryption requir
 | T7 | Delete cancel | Create → Delete → cancel | Note remains |
 | T8 | Multi-select | Two notes, switch list selection | Editor content matches |
 | T9 | Rich block | Add fenced code block or quote | After reload, block still present (via blocks_json) |
-| T10 | Image upload | Attach small PNG via editor | Image visible; reject 10MB file in separate unit test or API test |
+| T10 | Image upload | Attach small PNG via editor | Image visible; reject file over `NOTES_MAX_IMAGE_BYTES` (default 5 MiB) in unit or API test |
 | T11 | Migration | Seed IndexedDB in `page.evaluate` before load | Import dialog → import → note on server list |
 | T12 | Factory regression | `goto('/factory')` | Task board visible |
 
