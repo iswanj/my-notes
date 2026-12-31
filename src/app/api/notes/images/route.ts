@@ -5,8 +5,11 @@ import { saveNoteImage } from "@/lib/notes/images/notes-images-db";
 
 export async function POST(request: Request) {
   const session = await auth();
-  if (!session?.user?.id || !isUserAllowedFromSession(session)) {
+  if (!session?.user?.id) {
     return new NextResponse(null, { status: 401 });
+  }
+  if (!isUserAllowedFromSession(session)) {
+    return new NextResponse(null, { status: 403 });
   }
 
   let formData: FormData;

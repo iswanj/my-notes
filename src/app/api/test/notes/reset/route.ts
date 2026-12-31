@@ -31,6 +31,13 @@ export async function POST(request: Request) {
   }
 
   await resetNotesDatabase();
+  try {
+    const { unlink } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    await unlink(join(process.cwd(), ".data", "e2e-fail-next-mutation"));
+  } catch {
+    // Flag may not exist.
+  }
 
   const uploadDir =
     process.env.NOTES_LOCAL_UPLOAD_DIR ?? ".data/uploads";

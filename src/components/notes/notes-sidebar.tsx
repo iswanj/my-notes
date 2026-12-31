@@ -20,6 +20,7 @@ type NotesSidebarProps = {
   onStartRename: (nodeId: string) => void;
   onCommitRename: (nodeId: string, kind: "folder" | "note", name: string) => void;
   onCancelRename: () => void;
+  onDeleteFolder: (folderId: string) => void;
 };
 
 const addButtonClass =
@@ -50,6 +51,7 @@ export function NotesSidebar({
   onStartRename,
   onCommitRename,
   onCancelRename,
+  onDeleteFolder,
 }: NotesSidebarProps) {
   const empty = folders.length === 0 && notes.length === 0;
 
@@ -103,6 +105,7 @@ export function NotesSidebar({
             onStartRename={onStartRename}
             onCommitRename={onCommitRename}
             onCancelRename={onCancelRename}
+            onDeleteFolder={onDeleteFolder}
           />
         )}
       </div>
@@ -125,6 +128,7 @@ function TreeBranch({
   onStartRename,
   onCommitRename,
   onCancelRename,
+  onDeleteFolder,
 }: {
   parentId: string | null;
   depth: number;
@@ -140,6 +144,7 @@ function TreeBranch({
   onStartRename: (nodeId: string) => void;
   onCommitRename: (nodeId: string, kind: "folder" | "note", name: string) => void;
   onCancelRename: () => void;
+  onDeleteFolder: (folderId: string) => void;
 }) {
   const nestedFolders = childFolders(folders, parentId);
   const nestedNotes = childNotes(notes, parentId);
@@ -170,6 +175,7 @@ function TreeBranch({
               onStartRename={() => onStartRename(folder.id)}
               onCommitRename={(name) => onCommitRename(folder.id, "folder", name)}
               onCancelRename={onCancelRename}
+              onDeleteFolder={() => onDeleteFolder(folder.id)}
             />
             {expanded ? (
               <TreeBranch
@@ -187,6 +193,7 @@ function TreeBranch({
                 onStartRename={onStartRename}
                 onCommitRename={onCommitRename}
                 onCancelRename={onCancelRename}
+                onDeleteFolder={onDeleteFolder}
               />
             ) : null}
           </li>

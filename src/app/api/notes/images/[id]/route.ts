@@ -7,8 +7,11 @@ type RouteContext = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, context: RouteContext) {
   const session = await auth();
-  if (!session?.user?.id || !isUserAllowedFromSession(session)) {
+  if (!session?.user?.id) {
     return new NextResponse(null, { status: 401 });
+  }
+  if (!isUserAllowedFromSession(session)) {
+    return new NextResponse(null, { status: 403 });
   }
 
   const { id } = await context.params;

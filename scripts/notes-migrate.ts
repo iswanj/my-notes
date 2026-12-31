@@ -1,6 +1,8 @@
-import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { createClient } from "@libsql/client";
+
+import { migrateNotesDatabase } from "../src/lib/notes/migrate";
 
 function ensureLocalDatabaseDir(url: string) {
   if (!url.startsWith("file:")) {
@@ -22,18 +24,7 @@ async function main() {
     url,
     ...(authToken ? { authToken } : {}),
   });
-  const sqlPath = join(
-    process.cwd(),
-    "src/lib/notes/migrations/001_initial.sql",
-  );
-  const ddl = readFileSync(sqlPath, "utf8");
-  const statements = ddl
-    .split(";")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-  for (const statement of statements) {
-    await client.execute(statement);
-  }
+  await migrateNotesDatabase(client);
   console.log("Notes migrations applied.");
 }
 

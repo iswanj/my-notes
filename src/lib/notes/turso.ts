@@ -1,12 +1,14 @@
 import "server-only";
 
 import { createClient, type Client } from "@libsql/client";
-import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { assertEncryptionConfigured } from "./crypto";
+import { enableForeignKeys, migrateNotesDatabase } from "./migrate";
 
 let client: Client | null = null;
 let migrated = false;
+let migratePromise: Promise<void> | null = null;
 
 function getDatabaseUrl(): string {
   const url = process.env.TURSO_DATABASE_URL;
@@ -18,19 +20,21 @@ function getDatabaseUrl(): string {
   return url;
 }
 
-async function runMigrations(db: Client): Promise<void> {
-  const sqlPath = join(
-    process.cwd(),
-    "src/lib/notes/migrations/001_initial.sql",
-  );
-  const ddl = readFileSync(sqlPath, "utf8");
-  const statements = ddl
-    .split(";")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-  for (const statement of statements) {
-    await db.execute(statement);
+async function migrateOnce(db: Client): Promise<void> {
+  if (migrated) {
+    return;
   }
+  if (!migratePromise) {
+    migratePromise = migrateNotesDatabase(db)
+      .then(() => {
+        migrated = true;
+      })
+      .catch((error) => {
+        migratePromise = null;
+        throw error;
+      });
+  }
+  await migratePromise;
 }
 
 export async function getTursoClient(): Promise<Client> {
@@ -45,10 +49,15 @@ export async function getTursoClient(): Promise<Client> {
       url,
       ...(authToken ? { authToken } : {}),
     });
+    await enableForeignKeys(client);
   }
-  if (!migrated) {
-    await runMigrations(client);
-    migrated = true;
-  }
+  await migrateOnce(client);
   return client;
+}
+
+export function resetTursoClientForTests(): void {
+  client?.close();
+  client = null;
+  migrated = false;
+  migratePromise = null;
 }

@@ -108,9 +108,9 @@ Use one of these after the commit you want is on `main`:
 
 The workflow runs `vercel pull --yes --environment=production`, `vercel build --prod`, and `vercel deploy --prebuilt --prod`. It only deploys from `main`.
 
-### Folder tree persistence (#18)
+### Folder tree persistence
 
-Until [#19](https://github.com/iswanj/my-notes/issues/19) lands, folder hierarchy and tree rename metadata live in `.data/tree-workspace.json`. That sidecar is **dev/e2e-only**. Production folder CRUD is not complete on Vercel until #19 replaces `tree-workspace.ts` with Turso `listTree` / folder actions. Pair **ready-to-deploy** for #18 with #19, or accept that production folders can be lost.
+Folder hierarchy, tree titles, and note placement persist in Turso. Run `pnpm notes:migrate` so the `folders` table and `notes.folder_id` / `notes.title` columns exist before serving `/list`.
 
 ## Pull requests
 

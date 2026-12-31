@@ -6,6 +6,7 @@ import {
   FileText,
   Folder,
   Pencil,
+  Trash2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -25,6 +26,7 @@ export type TreeNodeRowProps = {
   onStartRename: () => void;
   onCommitRename: (nextName: string) => void;
   onCancelRename: () => void;
+  onDeleteFolder?: () => void;
 };
 
 const rowButtonClass =
@@ -44,6 +46,7 @@ export function TreeNodeRow({
   onStartRename,
   onCommitRename,
   onCancelRename,
+  onDeleteFolder,
 }: TreeNodeRowProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(name);
@@ -166,6 +169,25 @@ export function TreeNodeRow({
       >
         <Pencil className="h-3.5 w-3.5" aria-hidden />
       </button>
+
+      {kind === "folder" && onDeleteFolder ? (
+        <button
+          type="button"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-400 opacity-100 hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-300 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+          aria-label="Delete folder"
+          onMouseDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onDeleteFolder();
+          }}
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
 }
