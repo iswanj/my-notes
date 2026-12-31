@@ -114,7 +114,8 @@ Active note row: background `zinc-800` or similar; `aria-current="true"` on the 
 | Sidebar | `src/components/notes/notes-sidebar.tsx`, `src/components/notes/tree-node-row.tsx` |
 | Editor shell | `src/components/notes/note-editor-pane.tsx` |
 | Naming | `src/lib/notes/untitled-name.ts`, `src/lib/notes/untitled-name.test.ts` |
-| Data | `src/lib/notes/migrations/002_folders.sql`, extend `notes-service.ts`, `types.ts` (tree types) |
+| Data | `src/lib/notes/migrations/002_folders.sql`, **`src/lib/notes/turso.ts`** (migration runner), extend `notes-service.ts`, `types.ts` (tree types) |
+| E2E reset | `resetNotesDatabase()` in `notes-service.ts`, `src/app/api/test/notes/reset/route.ts` (caller unchanged) |
 | Actions | `src/app/notes/actions.ts` — `listWorkspaceTree`, `createFolder`, `createNoteInFolder`, `renameFolder`, `renameNoteTitle`, optional `deleteFolder` only if empty |
 | Page | `src/app/list/page.tsx` — pass initial tree + notes into `NotesApp` |
 | App | `src/components/notes/notes-app.tsx` — orchestrate state, wire callbacks |
@@ -141,6 +142,31 @@ Server-side create paths must call the same helper with sibling names from the D
 
 - Notes created before folders ship: `folder_id` NULL, shown at tree root in stable order (`updated_at` desc within root notes unless `sort_order` added later).
 
+### Turso migration runner (required)
+
+Today `src/lib/notes/turso.ts` runs only `001_initial.sql` by hard-coded path. Shipping `002_folders.sql` without changing the runner leaves dev/e2e databases without `folders` / `notes.folder_id`.
+
+**Requirement:** Update `runMigrations` to apply **all** SQL files under `src/lib/notes/migrations/` in lexicographic order (e.g. `001_initial.sql`, then `002_folders.sql`), splitting each file on `;` and executing non-empty statements—the same pattern as today, iterated per file. `scripts/notes-migrate.ts` (if present) should use the same ordered runner or call `getTursoClient()` so CLI and runtime stay aligned.
+
+### E2E database reset (required)
+
+`resetNotesDatabase()` currently deletes `note_images` then `notes` only. With `notes.folder_id` → `folders`, reset must respect FK order:
+
+1. `DELETE FROM note_images`
+2. `DELETE FROM notes`
+3. `DELETE FROM folders`
+
+Implement in `resetNotesDatabase()` so `e2e/notes.spec.ts` `beforeEach` and any tree scenarios start from an empty hierarchy. No change to the reset route contract beyond what the helper does.
+
+### Default title casing vs editor derivation
+
+- **Sidebar create** (this issue): new folder/note rows use lowercase **`untitled`** / **`untitled N`** from `getNextUntitledName`, persisted as `folders.name` or `notes.title_derived`.
+- **Legacy `createNoteForUser`** today seeds **`Untitled`**; refactor create paths used by the sidebar to use the helper instead. **`deriveTitleFromMarkdown`** on autosave may still update `title_derived` when the user adds a heading or first line (spec #14 behavior); empty editor keeps the sidebar default until content implies a title.
+
+### Editor focus after Add note
+
+Preserve the existing `focusEditorNoteId` pattern in `NotesApp`: after sidebar **Add note**, select the new note, load detail, and focus the BlockNote root on mount so keyboard users can type immediately (same as header **New Note** today).
+
 ### Dependencies
 
 - Add `lucide-react` to `package.json`; tree-shake per-icon imports.
@@ -156,7 +182,7 @@ Server-side create paths must call the same helper with sibling names from the D
 | ID | Scenario | Steps | Assert |
 |----|----------|-------|--------|
 | T1 (update) | Empty load | `goto /list` | Sidebar visible; empty copy; **Add note** in sidebar; no editor blocks |
-| T2 (update) | Create note | **Add note** in sidebar | Editor loads; type heading; list/tree shows title |
+| T2 (update) | Create note | **Add note** in sidebar | Editor loads; type heading; tree row shows title. **Do not** require snippet/preview text under `aside` if tree rows are title-only (drop or move body assertion to editor pane only). |
 | T3–T4, T6–T9 | Regression | Update locators from `banner` **New Note** to sidebar **Add note** | Same assertions as current spec #14 table |
 | T18a | Add folder default | **Add folder** at root twice | Names `untitled` then `untitled 1` |
 | T18b | Sibling collision | Rename folder to `untitled`, add note in same folder | Note defaults to `untitled 1` |
@@ -165,7 +191,18 @@ Server-side create paths must call the same helper with sibling names from the D
 | T18e | Factory link | Click Factory link in header | URL `/factory`, **Task board** visible |
 | T18f | Mobile drawer | Viewport `375px` | Toggle sidebar; add note still works |
 
-Auth: continue using `storageState` from `e2e/auth.setup.ts` and `POST /api/test/auth` (no GitHub OAuth in tests). Reset DB via `POST /api/test/notes/reset` in `beforeEach`.
+Auth: continue using `storageState` from `e2e/auth.setup.ts` and `POST /api/test/auth` (no GitHub OAuth in tests). Reset DB via `POST /api/test/notes/reset` in `beforeEach` (must clear folders per **E2E database reset** above).
+
+### Playwright (`e2e/factory-board.spec.ts`)
+
+Update **`home page still renders at /list`** (and any other `/list` chrome assertions in this file):
+
+| Before | After |
+|--------|--------|
+| `heading` **Notes** | App title in header (e.g. **My Notes** — match implementation) |
+| Banner button **New Note** | Sidebar control **Add note** (`aria-label` on icon button) |
+
+Keep **Sign out**, factory board, and pipeline tests unchanged. Run the full `e2e/` suite in QA so both files pass.
 
 ### Not Playwright
 
@@ -177,3 +214,4 @@ Auth: continue using `storageState` from `e2e/auth.setup.ts` and `POST /api/test
 - Acceptance criteria are testable (unit + Playwright called out)
 - Does not duplicate #14 encryption/image pipelines or #16 auth design
 - Regression path for existing note e2e scenarios documented
+- Turso migration runner and e2e reset requirements documented for implementers
