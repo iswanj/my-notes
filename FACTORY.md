@@ -30,6 +30,21 @@ Edit [`.factory/config.yml`](.factory/config.yml) to change:
 
 Confirm model ids with `GET https://api.cursor.com/v1/models`.
 
+Current gate models:
+
+| Gate | Model |
+| --- | --- |
+| `spec-writing` | `grok-4.7` |
+| `spec-review` | `grok-4.7` |
+| `coding` | `grok-4.7` |
+| `code-review` | `grok-4.7` |
+| `addressing-review` | `grok-4.7` |
+| `qa` | `composer-2.5` |
+| `qa-failed` | `composer-2.5` |
+| `skill-improve` | `composer-2.5` |
+
+UI coding uses the `coding` model. Unlisted gates fall back to `models.default` (`composer-2.5`).
+
 ## Skills
 
 Project skills live in [`.cursor/skills/`](.cursor/skills/). The orchestrator tells each agent which skill files to read for the current state.
