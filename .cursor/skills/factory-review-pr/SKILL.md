@@ -11,16 +11,18 @@ description: Review factory spec or code pull requests against the issue and mer
 4. For auth or route-protection PRs: confirm legacy password/session code is gone, the test session route is disabled in production, `/api/test` (or equivalent) is public only when the spec says so, and env docs (spec, `.env.example`, PR body) cover local vs production vs e2e-only vars.
 5. For Turso or encrypted note storage: confirm list queries use plaintext derived columns (not per-row decrypt), `createNote` (or equivalent) runs before upload routes need an id, encryption keys fail fast when the DB is configured, and server-only env vars do not appear in client bundles after `pnpm build`.
 6. For BlockNote or other client-only editors: confirm `ssr: false`, debounced autosave matches the spec (including flush on note switch when required), and e2e/unit coverage matches the spec test table (including scenarios deferred to unit tests). On theme bugs, verify no hard-coded light theme when the app is dark. On drag-handle menus, verify Mantine peer versions, no clipping from parent `overflow-auto`, and Colors/Delete options. On list titles, verify `##`–`######` headings derive clean text, not raw Markdown prefixes.
-7. Run or re-run the spec Playwright file locally when reviewing code; do not rely on the author's e2e summary alone for focus- or timing-sensitive scenarios.
-8. Post a GitHub review:
+7. For workspace or tree UI PRs: verify shared `getNextUntitledName` (+ unit tests), rename `stopPropagation`, preserved editor `data-testid`s, sidebar create actions, and updates to **all** Playwright files the spec names (including `factory-board`). If persistence uses a **local JSON/gitignored sidecar** until a follow-up Turso issue lands, request a committed **Deployment** note (README/FACTORY) that folder CRUD is dev/e2e-only on serverless—not PR description alone.
+8. On spec PRs that touch Turso folders: confirm migration runner ordering, `resetNotesDatabase()` FK delete order, and factory-board locator updates—or an explicit deferral to a linked API spec with no SQL in the UI spec.
+9. Run or re-run the spec Playwright file locally when reviewing code; do not rely on the author's e2e summary alone for focus- or timing-sensitive scenarios.
+10. Post a GitHub review:
    - Request changes for blocking issues, with inline comments where possible.
    - Comment when the work is ready for human review.
    - If the integration cannot submit a PR review (403), post the same body as a **pull request conversation comment** instead; the orchestrator treats either as lead review when the marker below is present.
-9. Include this marker in the review body:
+11. Include this marker in the review body:
 
 ```
 <!-- factory-review -->
 ```
 
-10. Do not merge. Do not treat your comment as the required human approval.
-11. Do not rewrite the PR yourself. Send findings back to the authoring agent.
+12. Do not merge. Do not treat your comment as the required human approval.
+13. Do not rewrite the PR yourself. Send findings back to the authoring agent.
