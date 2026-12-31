@@ -89,7 +89,7 @@ GitHub Actions CI still runs lint and unit tests only. Production deploys run fr
    - `VERCEL_TOKEN`
    - `VERCEL_ORG_ID`
    - `VERCEL_PROJECT_ID`
-5. Give `FACTORY_GITHUB_TOKEN` **Actions** and **Checks** permission as well as issues and pull requests, so the factory board can show CI status and start the workflow.
+5. Give `FACTORY_GITHUB_TOKEN` **Actions**, **Checks**, and **Contents** (read and write) permission as well as issues and pull requests, so the factory board can show CI status, start the workflow, and upload QA screenshots and video to the `factory-qa-evidence` branch.
 
 ### Run a production deploy
 
@@ -116,7 +116,7 @@ Folder hierarchy, tree titles, and note placement persist in Turso. Run `pnpm no
 
 The orchestrator launches Cloud Agents with `openAsCursorGithubApp: true`, so Cursor opens factory PRs as `cursor[bot]` instead of the API-key owner. Spec, implementation, and skill PR titles start with the launching role in brackets, for example `[lead-spec] spec(#4): basic note-taking MVP`.
 
-QA Cloud Agent VMs do not receive `FACTORY_GITHUB_TOKEN` or `GITHUB_TOKEN`, so the QA agent often cannot comment on the issue. After the QA agent finishes, the orchestrator reads the agent result. If it contains `<!-- factory-qa: pass -->` or `<!-- factory-qa: fail -->`, the orchestrator posts that report on the issue with the workflow token, including a video or artifact link when QA produced one. A pass marker then moves the issue to `factory:ready-to-deploy`. The orchestrator then comments on the merged code PR and the issue. Comment `/deploy` there to start Deploy Vercel. Production still deploys only when someone runs that workflow.
+QA Cloud Agent VMs do not receive `FACTORY_GITHUB_TOKEN` or `GITHUB_TOKEN`, so the QA agent often cannot comment on the issue. QA still captures screenshots of the main validated UI states, plus a short screen recording when the flow is visual, and names those artifact paths in the final result. After the QA agent finishes, the orchestrator reads the agent result. If it contains `<!-- factory-qa: pass -->` or `<!-- factory-qa: fail -->`, the orchestrator downloads image and video artifacts from the Cursor API (`GET /v1/agents/{id}/artifacts/download`), commits them to the `factory-qa-evidence` branch under `qa-evidence/issue-<n>/<run-id>/`, and posts the report on the issue with inline screenshot URLs (`https://raw.githubusercontent.com/<repo>/factory-qa-evidence/...`) and video links that open or download from GitHub. Evidence stays off `main`. If the QA agent already commented with local paths such as `/opt/cursor/artifacts/...`, harvest still posts this validation record with uploaded media. If an upload fails, the text report is still posted and names the artifacts that could not be uploaded. A pass marker then moves the issue to `factory:ready-to-deploy`. The orchestrator then comments on the merged code PR and the issue. Comment `/deploy` there to start Deploy Vercel. Production still deploys only when someone runs that workflow. The Factory orchestrator workflow uses `contents: write` so the workflow token can create the evidence branch when `FACTORY_GITHUB_TOKEN` is unset.
 
 GitHub scheduled orchestrator runs are delayed and often skipped, so harvest cannot wait for the next cron or an unrelated comment. After each Factory orchestrator run, **Factory QA harvest** waits for a running QA agent, then dispatches the orchestrator so a finished pass or fail is posted, the card moves, and a passed issue closes without anyone commenting `/deploy` first.
 
@@ -127,7 +127,7 @@ Factory PR bodies must include `Factory-Issue: #<number>` and `Refs #<number>`. 
 ## Required secrets
 
 - `CURSOR_API_KEY`
-- `FACTORY_GITHUB_TOKEN` with issues, pull requests, checks, and actions permissions
+- `FACTORY_GITHUB_TOKEN` with issues, pull requests, checks, actions, and contents (read and write) permissions
 - `VERCEL_TOKEN`
 - `VERCEL_ORG_ID`
 - `VERCEL_PROJECT_ID`

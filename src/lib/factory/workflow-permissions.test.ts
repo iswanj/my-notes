@@ -29,4 +29,10 @@ describe("factory workflow permissions", () => {
     assert.equal("workflow_dispatch" in (harvest.on ?? {}), true);
     assert.equal("schedule" in (orchestrator.on ?? {}), true);
   });
+
+  it("lets the orchestrator upload QA evidence to the repository", () => {
+    const orchestrator = loadWorkflow("factory-orchestrator.yml");
+    assert.equal(orchestrator.permissions?.contents, "write");
+    assert.equal(orchestrator.permissions?.issues, "write");
+  });
 });

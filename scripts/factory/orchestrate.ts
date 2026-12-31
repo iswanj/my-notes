@@ -292,6 +292,7 @@ async function processIssue(
       issueNumber: issue.number,
       comments,
       latestImplMergedAt: implMerged,
+      defaultBranch: config.project.defaultBranch,
     });
     if (harvested) {
       comments = await listComments(issue.number);
@@ -414,7 +415,7 @@ async function processIssue(
       kind: "qa",
       autoCreatePR: false,
       extra:
-        "The implementation PR is merged. Test main against the spec. Put <!-- factory-qa: pass --> or <!-- factory-qa: fail --> in your final result. Comment on the issue if you can. If commenting fails, the orchestrator will post your result. If you produced a video or other artifact, name its path in the final result.",
+        "The implementation PR is merged. Test main against the spec. Capture screenshots of the main validated UI states, plus a short screen recording when the flow is visual. Save them as agent artifacts and name those artifact paths in the final result. Do not use local filesystem paths such as /opt/cursor/artifacts as markdown image sources. Put <!-- factory-qa: pass --> or <!-- factory-qa: fail --> in your final result. Comment on the issue if you can. If commenting fails, the orchestrator will post your result and upload the artifacts.",
       activeCount,
     });
     return;
