@@ -235,7 +235,7 @@ NOTES_IMAGE_STORAGE=local
 | `NOTES_ENCRYPTION_*` | Production (+ Preview if using remote DB) |
 | `NOTES_IMAGE_STORAGE`, `S3_*` | Production: object storage; local dev: `local` |
 
-Redeploy after env changes. Do not use `NEXT_PUBLIC_*` for any of these. Mirror this section in `README.md` in the implementation PR.
+Redeploy after env changes. Do not use `NEXT_PUBLIC_*` for any of these. `README.md` includes a quick start linked to this section (extend in the implementation PR if deploy steps change).
 
 ### Turso schema (suggested)
 
