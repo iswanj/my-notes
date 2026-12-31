@@ -42,7 +42,7 @@ Out of scope:
 
 3. **Image upload** — Given a supported image file (JPEG/PNG/WebP/GIF within configured max size), when the user uploads via the editor, then the server validates MIME and size, stores the binary in configured storage, returns a stable HTTPS URL (or same-origin URL in dev), and the image renders in the block; oversize or wrong MIME is rejected with user-visible error and no Turso write for the image.
 
-4. **Server persistence** — Given edits in the editor, when autosave completes (see implementation notes), then a Turso row exists for the note tied to the user’s GitHub id, `updated_at` advances, and reloading `/list` shows the same content without corruption.
+4. **Server persistence** — Given edits in the editor, when autosave completes (see implementation notes), then a Turso row exists for the note scoped to **`session.user.id`**, `updated_at` advances, and reloading `/list` shows the same content without corruption.
 
 5. **Encryption at rest (app layer)** — Given `NOTES_ENCRYPTION_ACTIVE_KEY_VERSION` and the matching `NOTES_ENCRYPTION_KEY_V*` env var are set, when a note is saved, then the Turso row stores ciphertext + iv + key_version for the encrypted envelope, **`title_derived` / `snippet_derived` may be plaintext** for list UI, Turso auth token and encryption keys are not present in client bundles (verify via build: no `TURSO_*` / `NOTES_ENCRYPTION_*` in client chunks), and full-body decrypt-on-read occurs only on the server (e.g. `getNote`), not for list.
 
