@@ -105,6 +105,27 @@ export async function dispatchDeployWorkflow(ref: string) {
   });
 }
 
+export async function dispatchWorkflow(workflowFile: string, ref: string) {
+  return github(`/repos/${repo()}/actions/workflows/${workflowFile}/dispatches`, {
+    method: "POST",
+    body: JSON.stringify({ ref }),
+  });
+}
+
+type GitHubWorkflowRun = {
+  id: number;
+  status: string;
+  created_at: string;
+  run_started_at?: string;
+};
+
+export async function latestWorkflowRun(workflowFile: string) {
+  const payload = await github<{ workflow_runs?: GitHubWorkflowRun[] }>(
+    `/repos/${repo()}/actions/workflows/${workflowFile}/runs?per_page=1`,
+  );
+  return payload.workflow_runs?.[0] ?? null;
+}
+
 export async function listFactoryIssues(
   intakeLabel: string,
   state: "open" | "closed" | "all" = "all",

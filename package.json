@@ -12,7 +12,8 @@
     "factory:orchestrate": "tsx scripts/factory/orchestrate.ts",
     "factory:labels": "tsx scripts/factory/ensure-labels.ts",
     "factory:mark-deployed": "tsx scripts/factory/mark-deployed.ts",
-    "factory:deploy-comment": "tsx scripts/factory/deploy-comment.ts"
+    "factory:deploy-comment": "tsx scripts/factory/deploy-comment.ts",
+    "factory:qa-follow-up": "tsx scripts/factory/qa-follow-up.ts"
   },
   "dependencies": {
     "dexie": "^4.4.7",
