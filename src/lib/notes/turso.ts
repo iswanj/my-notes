@@ -1,9 +1,10 @@
 import "server-only";
 
 import { createClient, type Client } from "@libsql/client";
-import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { assertEncryptionConfigured } from "./crypto";
+import { enableForeignKeys, migrateNotesDatabase } from "./migrate";
 
 let client: Client | null = null;
 let migrated = false;
@@ -16,21 +17,6 @@ function getDatabaseUrl(): string {
     );
   }
   return url;
-}
-
-async function runMigrations(db: Client): Promise<void> {
-  const sqlPath = join(
-    process.cwd(),
-    "src/lib/notes/migrations/001_initial.sql",
-  );
-  const ddl = readFileSync(sqlPath, "utf8");
-  const statements = ddl
-    .split(";")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-  for (const statement of statements) {
-    await db.execute(statement);
-  }
 }
 
 export async function getTursoClient(): Promise<Client> {
@@ -46,9 +32,16 @@ export async function getTursoClient(): Promise<Client> {
       ...(authToken ? { authToken } : {}),
     });
   }
+  await enableForeignKeys(client);
   if (!migrated) {
-    await runMigrations(client);
+    await migrateNotesDatabase(client);
     migrated = true;
   }
   return client;
+}
+
+export function resetTursoClientForTests(): void {
+  client?.close();
+  client = null;
+  migrated = false;
 }
