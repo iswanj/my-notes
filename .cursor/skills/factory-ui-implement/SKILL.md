@@ -11,4 +11,6 @@ description: Implement factory UI work from a merged spec, including layout, int
 4. Keep interactive pieces in Client Components and data loading in Server Components.
 5. Check keyboard access, labels, and contrast for new controls.
 6. For focus moves after **New Note**, delete, or dialog close: focus from a mount effect on the target control once it is in the tree; do not assume `requestAnimationFrame` is enough if parent state updates are wrapped in `startTransition`.
-7. Verify the changed screens in the browser before opening or updating the PR.
+7. For folder/note trees: dark Notion-like chrome under `src/components/notes/`; distinct **Add folder** / **Add note** with `aria-label`; chevron expand/collapse; active note row styling (`aria-current` or equivalent); mobile drawer below `md`.
+8. Inline rename: `Pencil` edit icon right-aligned; `stopPropagation`/`preventDefault` so activating edit does not select the note; Enter/Escape/blur per spec.
+9. Verify the changed screens in the browser before opening or updating the PR.
