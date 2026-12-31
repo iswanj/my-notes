@@ -3,12 +3,11 @@
 import {
   displayTitle,
   formatUpdatedAt,
-  snippet,
-  type Note,
+  type NoteListItem,
 } from "@/lib/notes/types";
 
 type NotesListProps = {
-  notes: Note[];
+  notes: NoteListItem[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   loading: boolean;
@@ -59,9 +58,9 @@ export function NotesList({
               <span className="truncate font-medium text-zinc-900 dark:text-zinc-50">
                 {displayTitle(note)}
               </span>
-              {snippet(note.content) ? (
+              {note.snippet ? (
                 <span className="line-clamp-2 text-sm text-zinc-600 dark:text-zinc-400">
-                  {snippet(note.content)}
+                  {note.snippet}
                 </span>
               ) : null}
               <span className="text-xs text-zinc-500 dark:text-zinc-500">

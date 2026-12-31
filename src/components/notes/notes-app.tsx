@@ -10,16 +10,28 @@ import {
   startTransition,
 } from "react";
 
-import { DeleteNoteDialog } from "@/components/notes/delete-note-dialog";
-import { NoteEditor } from "@/components/notes/note-editor";
-import { NotesList } from "@/components/notes/notes-list";
 import {
   createNote,
   deleteNote,
+  getNote,
+  importLegacyNotes,
   listNotes,
-} from "@/lib/notes/notes-repository";
+} from "@/app/notes/actions";
+import { DeleteNoteDialog } from "@/components/notes/delete-note-dialog";
+import { BlockNoteEditor } from "@/components/notes/block-note-editor";
+import { MigrationDialog } from "@/components/notes/migration-dialog";
+import { NotesList } from "@/components/notes/notes-list";
 import { UserMenu } from "@/components/auth/user-menu";
+import {
+  clearLegacyIndexedDb,
+  isMigrationDismissed,
+  isMigrationDone,
+  markMigrationDismissed,
+  markMigrationDone,
+  readLegacyIndexedDbNotes,
+} from "@/lib/notes/legacy-import";
 import { displayTitle } from "@/lib/notes/types";
+import type { NoteDetail, NoteListItem } from "@/lib/notes/types";
 
 type NotesAppProps = {
   user: {
@@ -27,48 +39,44 @@ type NotesAppProps = {
     image?: string | null;
     login?: string | null;
   };
+  initialNotes: NoteListItem[];
 };
 
-export function NotesApp({ user }: NotesAppProps) {
-  const [notes, setNotes] = useState<Awaited<ReturnType<typeof listNotes>> | null>(
-    null,
-  );
-  const loading = notes === null;
+export function NotesApp({ user, initialNotes }: NotesAppProps) {
+  const [notes, setNotes] = useState<NoteListItem[]>(initialNotes);
+  const loading = false;
   const noteList = useMemo(() => notes ?? [], [notes]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedNote, setSelectedNote] = useState<NoteDetail | null>(null);
+  const [editorLoading, setEditorLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const newNoteButtonRef = useRef<HTMLButtonElement>(null);
-  const titleInputRef = useRef<HTMLInputElement>(null);
-  const [focusTitleNoteId, setFocusTitleNoteId] = useState<string | null>(null);
-
-  const refreshNotes = useCallback(
-    async (options?: { immediate?: boolean }) => {
-      const list = await listNotes();
-      if (options?.immediate) {
-        setNotes(list);
-      } else {
-        startTransition(() => {
-          setNotes(list);
-        });
-      }
-      return list;
-    },
-    [],
+  const [focusEditorNoteId, setFocusEditorNoteId] = useState<string | null>(
+    null,
   );
 
+  const [migrationOpen, setMigrationOpen] = useState(false);
+  const [migrationCount, setMigrationCount] = useState(0);
+  const [migrationBusy, setMigrationBusy] = useState(false);
+
+  const refreshNotes = useCallback(async () => {
+    const list = await listNotes();
+    setNotes(list);
+    return list;
+  }, []);
+
   useEffect(() => {
-    void listNotes()
-      .then((list) => {
-        startTransition(() => {
-          setNotes(list);
-        });
-      })
-      .catch(() => {
-        startTransition(() => {
-          setNotes([]);
-        });
-      });
+    if (isMigrationDone() || isMigrationDismissed()) {
+      return;
+    }
+    void readLegacyIndexedDbNotes().then((legacy) => {
+      if (legacy.length > 0) {
+        setMigrationCount(legacy.length);
+        setMigrationOpen(true);
+      }
+    });
   }, []);
 
   const effectiveSelectedId = useMemo(() => {
@@ -81,17 +89,51 @@ export function NotesApp({ user }: NotesAppProps) {
     return noteList[0]?.id ?? null;
   }, [loading, noteList, selectedId]);
 
-  const selectedNote =
-    noteList.find((note) => note.id === effectiveSelectedId) ?? null;
+  useEffect(() => {
+    if (!effectiveSelectedId) {
+      startTransition(() => {
+        setSelectedNote(null);
+        setEditorLoading(false);
+      });
+      return;
+    }
+    let cancelled = false;
+    startTransition(() => {
+      setEditorLoading(true);
+    });
+    // Load full decrypted note when selection changes (server-side decrypt).
+    void getNote(effectiveSelectedId)
+      .then((detail) => {
+        if (!cancelled) {
+          startTransition(() => {
+            setSelectedNote(detail);
+            setEditorLoading(false);
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          startTransition(() => {
+            setSelectedNote(null);
+            setEditorLoading(false);
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveSelectedId]);
 
   const handleNewNote = useCallback(async () => {
     const created = await createNote();
-    const list = await refreshNotes({ immediate: true });
+    const list = await refreshNotes();
     const nextId = list.some((note) => note.id === created.id)
       ? created.id
       : (list[0]?.id ?? created.id);
-    setFocusTitleNoteId(nextId);
+    setFocusEditorNoteId(nextId);
     setSelectedId(nextId);
+    setSelectedNote(created);
+    setEditorLoading(false);
   }, [refreshNotes]);
 
   const handleConfirmDelete = useCallback(async () => {
@@ -114,7 +156,30 @@ export function NotesApp({ user }: NotesAppProps) {
   }, [refreshNotes, selectedNote]);
 
   const handleNoteSaved = useCallback(() => {
+    setSaveError(null);
     void refreshNotes();
+  }, [refreshNotes]);
+
+  const handleImport = useCallback(async () => {
+    setMigrationBusy(true);
+    try {
+      const legacy = await readLegacyIndexedDbNotes();
+      if (legacy.length > 0) {
+        await importLegacyNotes(
+          legacy.map((note) => ({
+            title: note.title,
+            content: note.content,
+            updatedAt: note.updatedAt,
+          })),
+        );
+        await clearLegacyIndexedDb();
+        markMigrationDone();
+      }
+      setMigrationOpen(false);
+      await refreshNotes();
+    } finally {
+      setMigrationBusy(false);
+    }
   }, [refreshNotes]);
 
   return (
@@ -151,27 +216,37 @@ export function NotesApp({ user }: NotesAppProps) {
         </aside>
 
         <main className="flex min-h-[280px] min-w-0 flex-1 flex-col bg-white dark:bg-zinc-950">
-          {loading ? (
+          {loading || editorLoading ? (
             <div
               className="flex flex-1 items-center justify-center p-6 text-sm text-zinc-500"
               aria-live="polite"
             >
-              Loading…
+              Loading notes…
             </div>
           ) : selectedNote ? (
-            <NoteEditor
-              key={selectedNote.id}
-              note={selectedNote}
-              titleInputRef={titleInputRef}
-              focusTitleOnMount={focusTitleNoteId === selectedNote.id}
-              onNoteSaved={handleNoteSaved}
-              onRequestDelete={() => setDeleteOpen(true)}
-              onTitleFocused={() => {
-                if (focusTitleNoteId === selectedNote.id) {
-                  setFocusTitleNoteId(null);
-                }
-              }}
-            />
+            <>
+              {saveError ? (
+                <p
+                  className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"
+                  role="status"
+                >
+                  {saveError}
+                </p>
+              ) : null}
+              <BlockNoteEditor
+                key={selectedNote.id}
+                note={selectedNote}
+                focusOnMount={focusEditorNoteId === selectedNote.id}
+                onFocused={() => {
+                  if (focusEditorNoteId === selectedNote.id) {
+                    setFocusEditorNoteId(null);
+                  }
+                }}
+                onNoteSaved={handleNoteSaved}
+                onSaveError={setSaveError}
+                onRequestDelete={() => setDeleteOpen(true)}
+              />
+            </>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-sm text-zinc-600 dark:text-zinc-400">
               <p>Select a note from the list or create a new one.</p>
@@ -187,6 +262,20 @@ export function NotesApp({ user }: NotesAppProps) {
         }
         onCancel={() => setDeleteOpen(false)}
         onConfirm={() => void handleConfirmDelete()}
+      />
+
+      <MigrationDialog
+        open={migrationOpen}
+        noteCount={migrationCount}
+        busy={migrationBusy}
+        onImport={() => void handleImport()}
+        onDismiss={() => {
+          setMigrationOpen(false);
+        }}
+        onDontAskAgain={() => {
+          markMigrationDismissed();
+          setMigrationOpen(false);
+        }}
       />
     </div>
   );
