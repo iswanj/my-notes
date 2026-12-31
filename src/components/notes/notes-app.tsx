@@ -11,6 +11,7 @@ import {
 import {
   createFolder,
   createNote,
+  deleteFolder,
   deleteNote,
   getNote,
   importLegacyNotes,
@@ -189,6 +190,60 @@ export function NotesApp({ initialTree }: NotesAppProps) {
     setSidebarOpen(false);
   }, [addParentId]);
 
+  const handleDeleteFolder = useCallback(
+    async (folderId: string) => {
+      const confirmed = window.confirm(
+        "Delete this folder and everything inside it?",
+      );
+      if (!confirmed) {
+        return;
+      }
+      setTreeError(null);
+      const previousFolders = folders;
+      const previousNotes = notes;
+      const subtreeIds = new Set<string>([folderId]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const folder of folders) {
+          if (
+            folder.parentId &&
+            subtreeIds.has(folder.parentId) &&
+            !subtreeIds.has(folder.id)
+          ) {
+            subtreeIds.add(folder.id);
+            added = true;
+          }
+        }
+      }
+      setFolders((current) =>
+        current.filter((folder) => !subtreeIds.has(folder.id)),
+      );
+      setNotes((current) =>
+        current.filter(
+          (note) => !note.folderId || !subtreeIds.has(note.folderId),
+        ),
+      );
+      if (selectedFolderId && subtreeIds.has(selectedFolderId)) {
+        setSelectedFolderId(null);
+      }
+      const selectedNoteFolder = notes.find(
+        (note) => note.id === selectedNoteId,
+      )?.folderId;
+      if (selectedNoteFolder && subtreeIds.has(selectedNoteFolder)) {
+        setSelectedNoteId(null);
+        setSelectedNote(null);
+      }
+      const result = await deleteFolder({ id: folderId });
+      if (!result.ok) {
+        setFolders(previousFolders);
+        setNotes(previousNotes);
+        setTreeError(result.message);
+      }
+    },
+    [folders, notes, selectedFolderId, selectedNoteId],
+  );
+
   const handleConfirmDelete = useCallback(async () => {
     if (!selectedNote) {
       setDeleteOpen(false);
@@ -212,7 +267,18 @@ export function NotesApp({ initialTree }: NotesAppProps) {
   const handleNoteSaved = useCallback(() => {
     setSaveError(null);
     void refreshTree();
-  }, [refreshTree]);
+    const noteId = selectedNote?.id;
+    if (!noteId) {
+      return;
+    }
+    void getNote(noteId).then((detail) => {
+      if (detail) {
+        setSelectedNote((current) =>
+          current?.id === detail.id ? detail : current,
+        );
+      }
+    });
+  }, [refreshTree, selectedNote?.id]);
 
   const handleCommitRename = useCallback(
     async (nodeId: string, kind: "folder" | "note", name: string) => {
@@ -340,6 +406,9 @@ export function NotesApp({ initialTree }: NotesAppProps) {
               void handleCommitRename(nodeId, kind, name);
             }}
             onCancelRename={() => setEditingNodeId(null)}
+            onDeleteFolder={(folderId) => {
+              void handleDeleteFolder(folderId);
+            }}
           />
         </div>
 

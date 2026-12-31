@@ -78,14 +78,17 @@ export default function BlockNoteEditorInner({
     [note.id, initialContent],
   );
 
-  useEffect(() => {
-    noteIdRef.current = note.id;
-    if (initialContent) {
-      return;
-    }
-  }, [initialContent, note.id]);
+  const hydratedNoteIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    noteIdRef.current = note.id;
+  }, [note.id]);
+
+  useEffect(() => {
+    if (hydratedNoteIdRef.current === note.id) {
+      return;
+    }
+    hydratedNoteIdRef.current = note.id;
     if (initialContent) {
       return;
     }
@@ -94,7 +97,7 @@ export default function BlockNoteEditorInner({
         ? editor.tryParseMarkdownToBlocks(note.markdown)
         : [{ type: "paragraph" as const, content: "" }];
     editor.replaceBlocks(editor.document, blocks);
-  }, [editor, initialContent, note.markdown]);
+  }, [editor, initialContent, note.id, note.markdown]);
 
   useEffect(() => {
     if (!focusOnMount) {

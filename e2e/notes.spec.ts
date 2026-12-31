@@ -5,6 +5,11 @@ test.describe.configure({ mode: "serial" });
 const e2eAuthSecret =
   process.env.E2E_AUTH_SECRET ?? "playwright-e2e-auth-secret-local";
 
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 async function resetNotesDb(request: import("@playwright/test").APIRequestContext) {
   await request.post("/api/test/notes/reset", {
     headers: { "x-e2e-auth-secret": e2eAuthSecret },
@@ -31,13 +36,62 @@ function addFolderButton(page: import("@playwright/test").Page) {
 }
 
 function treeNote(page: import("@playwright/test").Page, name: string) {
-  return page.getByTestId("tree-note").filter({ hasText: name });
+  return page.getByTestId("tree-note").filter({
+    hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+  });
+}
+
+function treeFolder(page: import("@playwright/test").Page, name: string) {
+  return page.getByTestId("tree-folder").filter({
+    hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+  });
 }
 
 async function editorSurface(page: import("@playwright/test").Page) {
   const editor = page.locator('[data-testid="note-editor"] .bn-editor');
   await expect(editor).toBeVisible({ timeout: 15_000 });
   return editor;
+}
+
+async function waitForSelectedNote(
+  page: import("@playwright/test").Page,
+  name: string | RegExp,
+) {
+  await expect(
+    page.locator('[data-testid="tree-note"][aria-current="true"]'),
+  ).toHaveText(name, { timeout: 10_000 });
+  return editorSurface(page);
+}
+
+async function renameNote(
+  page: import("@playwright/test").Page,
+  currentName: string,
+  nextName: string,
+) {
+  const row = treeNote(page, currentName).locator(
+    "xpath=ancestor::div[@data-tree-kind='note']",
+  );
+  await row.hover();
+  await row.getByRole("button", { name: "Rename note" }).click();
+  const renameInput = page.getByRole("textbox", { name: "Rename note" });
+  await expect(renameInput).toBeVisible({ timeout: 10_000 });
+  await renameInput.fill(nextName);
+  await renameInput.press("Enter");
+  await expect(treeNote(page, nextName)).toBeVisible({ timeout: 10_000 });
+}
+
+async function renameFolder(
+  page: import("@playwright/test").Page,
+  currentName: string,
+  nextName: string,
+) {
+  await treeFolder(page, currentName).hover();
+  await page.getByRole("button", { name: "Rename folder" }).click({ force: true });
+  const renameInput = page.getByRole("textbox", { name: "Rename folder" });
+  await expect(renameInput).toBeVisible({ timeout: 10_000 });
+  await renameInput.fill(nextName);
+  await renameInput.press("Enter");
+  await expect(treeFolder(page, nextName)).toBeVisible({ timeout: 10_000 });
 }
 
 test.beforeEach(async ({ request }) => {
@@ -67,7 +121,10 @@ test("T2: create note", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.type("Body text for preview");
   await waitForAutosave(page);
-  await expect(treeNote(page, "My first note")).toBeVisible();
+  await expect(treeNote(page, "untitled")).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("My first note"),
+  ).toBeVisible();
 });
 
 test("T3: persistence", async ({ page }) => {
@@ -80,7 +137,7 @@ test("T3: persistence", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.type("Still here after reload");
   await waitForAutosave(page);
-  await expect(treeNote(page, "Persist me")).toBeVisible();
+  await renameNote(page, "untitled", "Persist me");
   await page.reload();
   await waitForNotesReady(page);
   await expect(treeNote(page, "Persist me")).toBeVisible();
@@ -93,19 +150,26 @@ test("T4: second note ordering", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await addNoteButton(page).click();
-  const editor = await editorSurface(page);
+  const editor = await waitForSelectedNote(page, /^untitled$/);
   await editor.click();
   await page.keyboard.type("# Older note");
   await page.keyboard.press("Enter");
   await page.keyboard.type("first");
   await waitForAutosave(page);
+  await renameNote(page, "untitled", "Older note");
 
   await addNoteButton(page).click();
-  const editor2 = await editorSurface(page);
+  const editor2 = await waitForSelectedNote(page, /^untitled$/);
   await editor2.click();
   await page.keyboard.type("# Newer note");
   await page.keyboard.press("Enter");
   await page.keyboard.type("second");
+  await waitForAutosave(page);
+  await renameNote(page, "untitled", "Newer note");
+  await treeNote(page, "Newer note").click();
+  const newerEditor = await editorSurface(page);
+  await newerEditor.click();
+  await page.keyboard.type("!");
   await waitForAutosave(page);
 
   const listItems = page.getByTestId("tree-note");
@@ -121,7 +185,10 @@ test("T5: untitled fallback", async ({ page }) => {
   await editor.click();
   await page.keyboard.type("Body without title");
   await waitForAutosave(page);
-  await expect(treeNote(page, "Body without title")).toBeVisible();
+  await expect(treeNote(page, "untitled")).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Body without title"),
+  ).toBeVisible();
 });
 
 test("T6: delete confirm", async ({ page }) => {
@@ -134,6 +201,7 @@ test("T6: delete confirm", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.type("bye");
   await waitForAutosave(page);
+  await renameNote(page, "untitled", "Remove me");
 
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Confirm delete" }).click();
@@ -147,10 +215,8 @@ test("T7: delete cancel", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await addNoteButton(page).click();
-  const editor = await editorSurface(page);
-  await editor.click();
-  await page.keyboard.type("# Keep me");
-  await waitForAutosave(page);
+  await editorSurface(page);
+  await renameNote(page, "untitled", "Keep me");
 
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -161,20 +227,22 @@ test("T8: multi-select", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await addNoteButton(page).click();
-  let editor = await editorSurface(page);
+  let editor = await waitForSelectedNote(page, /^untitled$/);
   await editor.click();
   await page.keyboard.type("# Note A");
   await page.keyboard.press("Enter");
   await page.keyboard.type("Content A");
   await waitForAutosave(page);
+  await renameNote(page, "untitled", "Note A");
 
   await addNoteButton(page).click();
-  editor = await editorSurface(page);
+  editor = await waitForSelectedNote(page, /^untitled$/);
   await editor.click();
   await page.keyboard.type("# Note B");
   await page.keyboard.press("Enter");
   await page.keyboard.type("Content B");
   await waitForAutosave(page);
+  await renameNote(page, "untitled", "Note B");
 
   await treeNote(page, "Note A").click();
   await expect(
@@ -246,10 +314,13 @@ test("T26-sidebar-heading: list title strips ## prefix", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.type("Body under heading");
   await waitForAutosave(page);
-  await expect(treeNote(page, "Sidebar title")).toBeVisible();
+  await expect(treeNote(page, "untitled")).toBeVisible();
   await expect(
     page.locator("aside").getByText("## Sidebar title"),
   ).not.toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Sidebar title"),
+  ).toBeVisible();
 });
 
 test("T11: migration", async ({ page }) => {
@@ -344,20 +415,22 @@ test("T18d: edit icon does not select the note", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await addNoteButton(page).click();
-  let editor = await editorSurface(page);
+  let editor = await waitForSelectedNote(page, /^untitled$/);
   await editor.click();
   await page.keyboard.type("# First note");
   await page.keyboard.press("Enter");
   await page.keyboard.type("Keep this content");
   await waitForAutosave(page);
+  await renameNote(page, "untitled", "First note");
 
   await addNoteButton(page).click();
-  editor = await editorSurface(page);
+  editor = await waitForSelectedNote(page, /^untitled$/);
   await editor.click();
   await page.keyboard.type("# Second note");
   await page.keyboard.press("Enter");
   await page.keyboard.type("Other content");
   await waitForAutosave(page);
+  await renameNote(page, "untitled", "Second note");
 
   await treeNote(page, "First note").click();
   await expect(
@@ -397,4 +470,211 @@ test("T18f: mobile drawer can add a note", async ({ page }) => {
   await expect(page.locator('[data-testid="note-editor"]')).toBeVisible({
     timeout: 15_000,
   });
+});
+
+test("R1: tree load shows server folders and notes", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addFolderButton(page).click();
+  await expect(treeFolder(page, "untitled")).toBeVisible();
+  await addNoteButton(page).click();
+  await expect(treeNote(page, "untitled 1")).toBeVisible();
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(treeFolder(page, "untitled")).toBeVisible();
+  await expect(treeNote(page, "untitled 1")).toBeVisible();
+});
+
+test("R2: create folder untitled twice at root", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addFolderButton(page).click();
+  await addFolderButton(page).click();
+  await expect(treeFolder(page, "untitled")).toBeVisible();
+  await expect(treeFolder(page, "untitled 1")).toBeVisible();
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(treeFolder(page, "untitled")).toBeVisible();
+  await expect(treeFolder(page, "untitled 1")).toBeVisible();
+});
+
+test("R3: create notes inside a selected folder", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addFolderButton(page).click();
+  await treeFolder(page, "untitled").click();
+  await addNoteButton(page).click();
+  await waitForSelectedNote(page, /^untitled$/);
+  await treeFolder(page, "untitled").click();
+  await addNoteButton(page).click();
+  await waitForSelectedNote(page, /^untitled 1$/);
+});
+
+test("R4: rename note persists after reload", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await editorSurface(page);
+  await renameNote(page, "untitled", "Weekly plan");
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(treeNote(page, "Weekly plan")).toBeVisible();
+});
+
+test("R5: rename folder persists and keeps children nested", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addFolderButton(page).click();
+  await treeFolder(page, "untitled").click();
+  await addNoteButton(page).click();
+  await expect(treeNote(page, "untitled")).toBeVisible();
+  await waitForSelectedNote(page, /^untitled$/);
+  await renameFolder(page, "untitled", "Projects");
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(treeFolder(page, "Projects")).toBeVisible();
+  await expect(treeNote(page, "untitled")).toBeVisible();
+});
+
+test("R6: select note, save body, reload keeps content and title", async ({
+  page,
+}) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("Saved body text");
+  await waitForAutosave(page);
+  await treeNote(page, "untitled").click();
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(treeNote(page, "untitled")).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Saved body text"),
+  ).toBeVisible();
+});
+
+test("R7: rapid switch shows the newly selected note", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  let editor = await waitForSelectedNote(page, /^untitled$/);
+  await editor.click();
+  await page.keyboard.type("Alpha body");
+  await waitForAutosave(page);
+  await renameNote(page, "untitled", "Note A");
+
+  await addNoteButton(page).click();
+  editor = await waitForSelectedNote(page, /^untitled$/);
+  await editor.click();
+  await page.keyboard.type("Beta body");
+  await waitForAutosave(page);
+  await renameNote(page, "untitled", "Note B");
+
+  await treeNote(page, "Note A").click();
+  editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type(" more");
+  await treeNote(page, "Note B").click();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Beta body"),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Alpha body"),
+  ).not.toBeVisible();
+});
+
+test("R8: delete folder cascades notes after reload", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addFolderButton(page).click();
+  await treeFolder(page, "untitled").click();
+  await addNoteButton(page).click();
+  await expect(treeNote(page, "untitled")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete folder" }).click();
+  await expect(treeFolder(page, "untitled")).not.toBeVisible();
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(page.getByText("No folders or notes yet")).toBeVisible();
+});
+
+test("R9: failed rename rolls back and shows a banner", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await editorSurface(page);
+  await expect(treeNote(page, "untitled")).toBeVisible();
+  const armed = await request.post("/api/test/notes/fail-next-mutation", {
+    headers: { "x-e2e-auth-secret": e2eAuthSecret },
+    data: { secret: e2eAuthSecret },
+  });
+  expect(armed.ok()).toBeTruthy();
+  await page.getByRole("button", { name: "Rename note" }).click();
+  const renameInput = page.getByRole("textbox", { name: "Rename note" });
+  await renameInput.fill("Should roll back");
+  await renameInput.press("Enter");
+  await expect(page.getByText("Could not update the tree.")).toBeVisible();
+  await expect(treeNote(page, "untitled")).toBeVisible();
+  await expect(treeNote(page, "Should roll back")).not.toBeVisible();
+});
+
+test("R10: unauthenticated image upload is rejected", async ({
+  playwright,
+}) => {
+  const guest = await playwright.request.newContext({
+    baseURL: "http://127.0.0.1:3000",
+    storageState: { cookies: [], origins: [] },
+  });
+  const response = await guest.post("/api/notes/images", {
+    multipart: {
+      noteId: "missing",
+      file: {
+        name: "tiny.png",
+        mimeType: "image/png",
+        buffer: TINY_PNG,
+      },
+    },
+  });
+  expect(response.status()).toBe(401);
+  await guest.dispose();
+});
+
+test("R11: authenticated image upload still works", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await editorSurface(page);
+  const noteId = await page
+    .locator("[data-tree-kind='note']")
+    .first()
+    .getAttribute("data-tree-id");
+  expect(noteId).toBeTruthy();
+  const upload = await request.post("/api/notes/images", {
+    multipart: {
+      noteId: noteId ?? "",
+      file: {
+        name: "tiny.png",
+        mimeType: "image/png",
+        buffer: TINY_PNG,
+      },
+    },
+  });
+  expect(upload.ok()).toBeTruthy();
+  const payload = (await upload.json()) as { url?: string };
+  expect(payload.url).toMatch(/^\/api\/notes\/images\//);
+  const image = await request.get(payload.url ?? "");
+  expect(image.ok()).toBeTruthy();
+});
+
+test("R12: factory board remains reachable", async ({ page }) => {
+  await page.goto("/factory");
+  await expect(page.getByRole("heading", { name: "Task board" })).toBeVisible();
 });
