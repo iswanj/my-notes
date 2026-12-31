@@ -277,7 +277,7 @@ export function NotesApp({ initialTree }: NotesAppProps) {
   const selectedTreeNote = notes.find((note) => note.id === effectiveSelectedId);
 
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-zinc-950 font-sans text-zinc-50">
+    <div className="flex min-h-full flex-1 flex-col bg-zinc-950 font-sans text-zinc-50 [color-scheme:dark]">
       <WorkspaceHeader
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}

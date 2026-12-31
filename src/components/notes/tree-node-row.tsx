@@ -73,7 +73,11 @@ export function TreeNodeRow({
   return (
     <div
       className={`group flex items-center gap-0.5 rounded-md pr-1 ${
-        selected || current ? "bg-zinc-800" : "hover:bg-zinc-900"
+        current
+          ? "bg-zinc-800"
+          : selected
+            ? "ring-1 ring-inset ring-zinc-600"
+            : "hover:bg-zinc-900"
       }`}
       style={{ paddingLeft: `${depth * 12 + 4}px` }}
       data-tree-id={id}

@@ -169,8 +169,8 @@ export default function BlockNoteEditorInner({
           Delete
         </button>
       </div>
-      <div className="min-h-[280px] flex-1 px-2 py-2 md:min-h-[320px] md:px-4">
-        <BlockNoteView editor={editor} />
+      <div className="flex min-h-[280px] min-w-0 flex-1 flex-col px-2 py-2 md:min-h-[320px] md:px-4">
+        <BlockNoteView editor={editor} theme="dark" />
       </div>
     </section>
   );

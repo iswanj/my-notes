@@ -28,18 +28,18 @@ export function DeleteNoteDialog({
         aria-modal="true"
         aria-labelledby="delete-note-title"
         aria-describedby="delete-note-desc"
-        className="w-full max-w-md rounded-lg border border-zinc-200 bg-white p-6 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+        className="w-full max-w-md rounded-lg border border-zinc-700 bg-zinc-900 p-6 shadow-lg"
         onClick={(event) => event.stopPropagation()}
       >
         <h2
           id="delete-note-title"
-          className="text-lg font-semibold text-zinc-900 dark:text-zinc-50"
+          className="text-lg font-semibold text-zinc-50"
         >
           Delete note?
         </h2>
         <p
           id="delete-note-desc"
-          className="mt-2 text-sm text-zinc-600 dark:text-zinc-400"
+          className="mt-2 text-sm text-zinc-400"
         >
           “{noteTitle}” will be permanently removed from this device. This
           cannot be undone.
@@ -47,7 +47,7 @@ export function DeleteNoteDialog({
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
-            className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50 dark:border-zinc-600 dark:text-zinc-100 dark:hover:bg-zinc-800"
+            className="rounded-md border border-zinc-600 px-4 py-2 text-sm font-medium text-zinc-100 hover:bg-zinc-800"
             onClick={onCancel}
           >
             Cancel
