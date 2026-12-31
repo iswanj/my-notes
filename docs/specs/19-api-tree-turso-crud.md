@@ -18,10 +18,10 @@ In scope:
 - **Tree + notes — Server Actions:** `listTree` (folders + note metadata for `/list`), `getNote` (existing, unchanged contract), `createNote({ folderId?: string | null })`, `renameNote`, `saveNote` (existing), `deleteNote` (existing).
 - **Authorization:** Every action and existing `/api/notes/images/*` calls `requireAuthorizedSession()` + allowlist (same as today). Unauthorized Server Actions redirect; new **route handlers** (if any) return **401**; allowlisted deny **403**.
 - **Race-safe untitled:** Create folder/note uses DB uniqueness + retry loop (or single transaction + conflict retry) scoped by `(user, parent branch)` for folders and `(user, folder_id)` for notes.
-- **Delete policy:** Deleting a folder **recursively** deletes child folders and all notes inside (Turso FK `ON DELETE CASCADE` or explicit recursive delete in one transaction); associated `note_images` and storage cleanup reuse `deleteNoteForUser` behavior.
+- **Delete policy:** `deleteFolder` removes the subtree in one transaction; `notes.folder_id` uses **`ON DELETE CASCADE`** so rows are not orphaned at root. **Image/storage cleanup** is not automatic via FK — `deleteFolder` must call the same image/blob cleanup as `deleteNoteForUser` for every note in the subtree (walk note ids before or after folder row deletes).
 - **`revalidatePath('/list')`** (or `revalidateTag` if a list cache tag is introduced) after successful mutations.
 - **Stale load guard:** Document client pattern (existing `cancelled` flag in `notes-app.tsx`) for rapid note switching; optional server-side note version is out of scope.
-- **Optimistic UI contract:** Actions return structured `{ ok, error?, data? }` or throw typed errors so #18 can roll back tree state and show a banner.
+- **Optimistic UI contract:** New tree/folder mutations return **`ActionResult<T>`** `{ ok: true, data: T } | { ok: false, code: string, message: string }`; existing `getNote` / `saveNote` / `deleteNote` / `listNotes` keep current throw-or-return shapes until #18 refactors callers.
 - **E2E reset:** Extend `POST /api/test/notes/reset` to clear `folders` and reset `notes.folder_id`.
 - **Tests:** Unit tests for `untitled` + allowlist deny on new actions; Playwright scenarios for tree CRUD once #18 components exist (or thin test harness).
 
@@ -89,7 +89,9 @@ Read `node_modules/next/dist/docs/` before changing Server Actions and `revalida
 
 ### Schema migration `002_tree.sql`
 
-Apply via existing `turso.ts` boot migrate + `pnpm notes:migrate`.
+Apply via existing `turso.ts` boot migrate + `pnpm notes:migrate`. Migration runs in **three phases** (order matters):
+
+#### Phase A — DDL without note title uniqueness
 
 ```sql
 CREATE TABLE IF NOT EXISTS folders (
@@ -106,16 +108,37 @@ CREATE INDEX IF NOT EXISTS folders_user_parent ON folders(user_github_id, parent
 CREATE UNIQUE INDEX IF NOT EXISTS folders_user_parent_name_ci
   ON folders(user_github_id, parent_id, lower(name));
 
-ALTER TABLE notes ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL;
+ALTER TABLE notes ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE CASCADE;
 ALTER TABLE notes ADD COLUMN title TEXT NOT NULL DEFAULT 'untitled';
 CREATE INDEX IF NOT EXISTS notes_user_folder ON notes(user_github_id, folder_id);
+```
+
+**`notes.folder_id` FK:** use **`ON DELETE CASCADE`** (not `SET NULL`). When a folder row is removed, note rows in that folder are removed with it. **Do not rely on FK for blob cleanup** — see `deleteFolder` below.
+
+#### Phase B — Backfill `notes.title` (TypeScript, before unique index)
+
+Pure SQL `UPDATE notes SET title = lower(title_derived)` can violate a future unique index when many legacy rows share the same `title_derived` under the same `folder_id` (all `NULL` at migration).
+
+Run **`backfillNoteTitlesForTree()`** from `src/lib/notes/migrations/backfill-note-titles.ts` immediately after Phase A:
+
+1. For each distinct `(user_github_id, folder_id)` (including `folder_id IS NULL`), load notes ordered by `updated_at ASC` (stable tie-breaker: `id`).
+2. For each row, compute the next tree title:
+   - Start from `lower(trim(title_derived))`, or `untitled` if empty / equals `untitled` (case-insensitive).
+   - If that candidate collides with a title already assigned in this branch during the pass, assign `getNextUntitledName(alreadyAssignedInBranch)` instead (preserves readable names when unique; suffixes when not).
+3. `UPDATE notes SET title = ? WHERE id = ?`.
+
+`title_derived` / `snippet_derived` are unchanged (still updated on `saveNote`).
+
+#### Phase C — Unique index on tree titles
+
+After Phase B completes on the database:
+
+```sql
 CREATE UNIQUE INDEX IF NOT EXISTS notes_user_folder_title_ci
   ON notes(user_github_id, folder_id, lower(title));
-
--- Backfill: tree title from legacy list column; keep title_derived for snippet derivation on save
-UPDATE notes SET title = lower(title_derived) WHERE title = 'untitled' AND title_derived != '';
-UPDATE notes SET title = 'untitled' WHERE trim(title) = '' OR lower(trim(title)) = 'untitled';
 ```
+
+Record phase completion in `schema_migrations` (or equivalent) so boot migrate does not re-run backfill.
 
 **SQLite/libSQL note:** If `ADD COLUMN` with `NOT NULL DEFAULT` runs on DBs that already have rows, verify migration order on `file:` and e2e DB. Parent `NULL` uniqueness: SQLite treats each `NULL` as distinct in unique indexes — **enforce root sibling uniqueness in application retry**, not only the index, for `parent_id IS NULL` and `folder_id IS NULL`.
 
@@ -165,13 +188,37 @@ type TreePayload = { folders: TreeFolder[]; notes: TreeNote[] };
 |------|------|
 | `src/lib/notes/migrations/002_tree.sql` | DDL |
 | `src/lib/notes/untitled.ts` | Shared naming |
-| `src/lib/notes/folders-service.ts` | Folder CRUD + recursive delete |
+| `src/lib/notes/folders-service.ts` | Folder CRUD + subtree delete |
+| `src/lib/notes/migrations/backfill-note-titles.ts` | Phase B title backfill |
 | `src/lib/notes/tree-service.ts` | `listTreeForUser` |
 | `src/lib/notes/notes-service.ts` | Extend create/list/delete for `folder_id` + `title` |
 | `src/app/notes/actions.ts` | Export new actions; call `revalidatePath("/list")` |
 | `src/app/list/page.tsx` | `listTreeForUser` + pass props to `NotesApp` / future `NotesWorkspace` |
 
 Optional thin REST (only if #18 prefers `fetch`): `src/app/api/folders/route.ts`, `src/app/api/notes/[id]/route.ts` with JSON `PATCH` — **prefer Server Actions** for consistency with #14.
+
+### `deleteFolder` (cascade + images)
+
+1. In a transaction: collect all note ids in the folder subtree (depth-first or single recursive query).
+2. For each note id, run image/storage cleanup identical to `deleteNoteForUser` (Turso `note_images` rows + storage adapter delete).
+3. Delete the target folder row; **`ON DELETE CASCADE`** removes child folders and remaining note rows.
+
+FK cascade alone satisfies AC 8 for row removal; step 2 is required so blobs are not orphaned.
+
+### `renameFolder` / `renameNote` collisions
+
+After trim, reject empty names. If the case-insensitive name already exists among siblings in the same branch, return `{ ok: false, code: "NAME_CONFLICT", message: "…" }` — **do not** auto-suffix on rename (distinct from create-time `getNextUntitledName`). Client rolls back optimistic UI (AC 7).
+
+### `createNote` defaults
+
+New rows use lowercase **`untitled`** for `notes.title` and initial **`title_derived`** (replace today’s `"Untitled"` insert). `snippet_derived` remains empty until first save.
+
+### Server Action result shapes
+
+| Action | Shape |
+|--------|--------|
+| `createFolder`, `renameFolder`, `deleteFolder`, `createNote`, `renameNote`, `listTree` | `ActionResult<T>` (see scope) |
+| `getNote`, `saveNote`, `deleteNote`, `importLegacyNotes` | Unchanged from #14 (throw / nullable return) |
 
 ### Authorization
 
