@@ -8,15 +8,16 @@ description: Review factory spec or code pull requests against the issue and mer
 1. Read the issue, the PR diff, and the spec in `docs/specs/` when reviewing code.
 2. Check correctness, scope, tests, and acceptance criteria. For implementation PRs, confirm the body uses `Refs #<number>` and does **not** contain `Resolves`, `Fixes`, or `Closes`.
 3. When the spec calls for focus after a primary action, verify the implementation mounts the focus target before focus runs (watch for `startTransition` or async list refresh racing `requestAnimationFrame` focus).
-4. Run or re-run the spec Playwright file locally when reviewing code; do not rely on the author's e2e summary alone for focus- or timing-sensitive scenarios.
-5. Post a GitHub review:
+4. For auth or route-protection PRs: confirm legacy password/session code is gone, the test session route is disabled in production, `/api/test` (or equivalent) is public only when the spec says so, and env docs (spec, `.env.example`, PR body) cover local vs production vs e2e-only vars.
+5. Run or re-run the spec Playwright file locally when reviewing code; do not rely on the author's e2e summary alone for focus- or timing-sensitive scenarios.
+6. Post a GitHub review:
    - Request changes for blocking issues, with inline comments where possible.
    - Comment when the work is ready for human review.
-6. Include this marker in the review body:
+7. Include this marker in the review body:
 
 ```
 <!-- factory-review -->
 ```
 
-7. Do not merge. Do not treat your comment as the required human approval.
-8. Do not rewrite the PR yourself. Send findings back to the authoring agent.
+8. Do not merge. Do not treat your comment as the required human approval.
+9. Do not rewrite the PR yourself. Send findings back to the authoring agent.
