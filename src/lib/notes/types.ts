@@ -13,8 +13,16 @@ export type NoteDetail = NoteListItem & {
 /** @deprecated use NoteListItem — kept for displayTitle helper */
 export type Note = NoteListItem & { content: string };
 
+function stripAtxHeadingPrefix(title: string): string {
+  const match = title.trim().match(/^#{1,6}\s+(.+)$/);
+  if (match?.[1]?.trim()) {
+    return match[1].trim();
+  }
+  return title.trim();
+}
+
 export function displayTitle(note: Pick<NoteListItem, "title">): string {
-  const trimmed = note.title.trim();
+  const trimmed = stripAtxHeadingPrefix(note.title);
   return trimmed.length > 0 ? trimmed : "Untitled";
 }
 

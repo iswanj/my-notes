@@ -3,7 +3,7 @@ import { snippet as snippetFromPlain } from "./types";
 export function deriveTitleFromMarkdown(markdown: string): string {
   const lines = markdown.split(/\r?\n/);
   for (const line of lines) {
-    const heading = line.match(/^#\s+(.+)$/);
+    const heading = line.match(/^ {0,3}#{1,6}\s+(.+)$/);
     if (heading?.[1]?.trim()) {
       return heading[1].trim();
     }

@@ -11,6 +11,17 @@ describe("deriveTitleFromMarkdown", () => {
     );
   });
 
+  it("uses level-2 and level-3 ATX headings", () => {
+    assert.equal(
+      deriveTitleFromMarkdown("## Section title\n\nbody"),
+      "Section title",
+    );
+    assert.equal(
+      deriveTitleFromMarkdown("### Deep heading\nrest"),
+      "Deep heading",
+    );
+  });
+
   it("falls back to first line", () => {
     assert.equal(deriveTitleFromMarkdown("Plain title\n\nmore"), "Plain title");
   });
