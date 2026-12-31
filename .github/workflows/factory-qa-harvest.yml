@@ -1,0 +1,36 @@
+name: Factory QA harvest
+
+on:
+  workflow_run:
+    workflows: ["Factory orchestrator"]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: factory-qa-harvest
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: read
+  actions: write
+
+jobs:
+  harvest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Wait for finished QA and harvest
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          FACTORY_GITHUB_TOKEN: ${{ secrets.FACTORY_GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_GITHUB_REPO: ${{ github.repository }}
+        run: pnpm factory:qa-follow-up

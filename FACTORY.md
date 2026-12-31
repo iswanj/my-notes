@@ -99,6 +99,10 @@ The orchestrator launches Cloud Agents with `openAsCursorGithubApp: true`, so Cu
 
 QA Cloud Agent VMs do not receive `FACTORY_GITHUB_TOKEN` or `GITHUB_TOKEN`, so the QA agent often cannot comment on the issue. After the QA agent finishes, the orchestrator reads the agent result. If it contains `<!-- factory-qa: pass -->` or `<!-- factory-qa: fail -->`, the orchestrator posts that report on the issue with the workflow token, including a video or artifact link when QA produced one. A pass marker then moves the issue to `factory:ready-to-deploy`. The orchestrator then comments on the merged code PR and the issue. Comment `/deploy` there to start Deploy Vercel. Production still deploys only when someone runs that workflow.
 
+GitHub scheduled orchestrator runs are delayed and often skipped, so harvest cannot wait for the next cron or an unrelated comment. After each Factory orchestrator run, **Factory QA harvest** waits for a running QA agent, then dispatches the orchestrator so a finished pass or fail is posted, the card moves, and a passed issue closes without anyone commenting `/deploy` first.
+
+If `/deploy` is commented while the card is not Ready to deploy, the Factory deploy comment workflow posts that refusal on the same pull request or issue. Jobs use `FACTORY_GITHUB_TOKEN` when that secret is set, and otherwise `GITHUB_TOKEN`.
+
 Factory PR bodies must include `Factory-Issue: #<number>` and `Refs #<number>`. Do not use `Resolves`, `Fixes`, `Closes`, or other GitHub closing keywords. Those keywords close the issue on merge, and QA cannot start while the issue is closed. The orchestrator reopens a factory issue that closed too early, then closes it only after QA passes and the card reaches Ready to deploy.
 
 ## Required secrets
@@ -123,6 +127,7 @@ Factory PR bodies must include `Factory-Issue: #<number>` and `Refs #<number>`. 
 
 ```bash
 pnpm factory:orchestrate
+pnpm factory:qa-follow-up
 pnpm factory:labels
 pnpm lint
 pnpm test
