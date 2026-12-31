@@ -76,7 +76,7 @@ export async function createNoteForUser(
     args: [
       id,
       userGithubId,
-      "Untitled",
+      "untitled",
       "",
       ciphertext,
       iv,
@@ -86,7 +86,7 @@ export async function createNoteForUser(
   });
   return {
     id,
-    title: "Untitled",
+    title: "untitled",
     snippet: "",
     updatedAt: now,
     markdown: "",
@@ -209,4 +209,6 @@ export async function resetNotesDatabase(): Promise<void> {
   const db = await getTursoClient();
   await db.execute("DELETE FROM note_images");
   await db.execute("DELETE FROM notes");
+  const { resetTreeWorkspace } = await import("./tree-workspace");
+  await resetTreeWorkspace();
 }

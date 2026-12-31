@@ -9,7 +9,7 @@ const BlockNoteEditorInner = dynamic(
     ssr: false,
     loading: () => (
       <div
-        className="flex min-h-[280px] flex-1 items-center justify-center p-6 text-sm text-zinc-500"
+        className="flex min-h-[280px] flex-1 items-center justify-center p-6 text-sm text-zinc-400"
         data-testid="note-editor-loading"
       >
         Loading editor…
