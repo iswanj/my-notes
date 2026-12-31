@@ -15,7 +15,7 @@ function newNoteButton(page: import("@playwright/test").Page) {
 }
 
 test("T1: initial empty load", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/list");
   await waitForNotesReady(page);
   await expect(newNoteButton(page)).toBeVisible();
   await expect(page.getByText("No notes yet")).toBeVisible();
@@ -25,7 +25,7 @@ test("T1: initial empty load", async ({ page }) => {
 });
 
 test("T2: create note", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
   await expect(page.locator("#note-title")).toBeFocused();
@@ -38,7 +38,7 @@ test("T2: create note", async ({ page }) => {
 });
 
 test("T3: persistence", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
   await page.locator("#note-title").fill("Persist me");
@@ -52,7 +52,7 @@ test("T3: persistence", async ({ page }) => {
 });
 
 test("T4: second note ordering", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
   await page.locator("#note-title").fill("Older note");
@@ -71,7 +71,7 @@ test("T4: second note ordering", async ({ page }) => {
 });
 
 test("T5: untitled fallback", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
   await page.locator("#note-body").fill("Body without title");
@@ -80,7 +80,7 @@ test("T5: untitled fallback", async ({ page }) => {
 });
 
 test("T6: delete confirm", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
   await page.locator("#note-title").fill("Remove me");
@@ -95,7 +95,7 @@ test("T6: delete confirm", async ({ page }) => {
 });
 
 test("T7: delete cancel", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
   await page.locator("#note-title").fill("Keep me");
@@ -107,7 +107,7 @@ test("T7: delete cancel", async ({ page }) => {
 });
 
 test("T8: multi-select", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
   await page.locator("#note-title").fill("Note A");

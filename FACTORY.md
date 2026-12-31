@@ -38,7 +38,7 @@ When `skills.autoImprove.enabled` is true, the factory launches a skill-improve 
 
 ## Dashboard
 
-Open `/factory`. Set `FACTORY_GITHUB_TOKEN` to load issues. Set `FACTORY_DASHBOARD_SECRET` in production.
+Open `/factory` after signing in with GitHub on `/`. Set `FACTORY_GITHUB_TOKEN` to load issues. User access uses Auth.js (`AUTH_*`) and the GitHub allowlist — see `.env.example`.
 
 Each pull request on a card shows **Lint** and **Unit tests** with status `running`, `passed`, or `failed`. After merge, a **Ready to deploy** card shows **Deploy to Vercel**, which starts the manual Deploy Vercel workflow.
 
@@ -108,7 +108,8 @@ Factory PR bodies must include `Factory-Issue: #<number>` and `Refs #<number>`. 
 - `VERCEL_TOKEN`
 - `VERCEL_ORG_ID`
 - `VERCEL_PROJECT_ID`
-- `FACTORY_DASHBOARD_SECRET` for the deployed board
+- `AUTH_SECRET`, `AUTH_URL`, `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`, and allowlist env vars for app login
+- GitHub OAuth callback URLs: `http://localhost:3000/api/auth/callback/github` and `https://notes.iswanjumat.com/api/auth/callback/github`
 
 ## First run
 

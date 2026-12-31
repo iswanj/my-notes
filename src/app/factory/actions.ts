@@ -1,40 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
-import {
-  dashboardSecret,
-  FACTORY_COOKIE,
-  isDashboardAuthorized,
-  sessionToken,
-} from "@/lib/factory/auth";
+import { requireAuthorizedSession } from "@/lib/auth/session";
 import { loadFactoryConfig } from "@/lib/factory/config";
 
-export async function loginFactory(formData: FormData) {
-  const secret = dashboardSecret();
-  const password = String(formData.get("password") ?? "");
-  const next = String(formData.get("next") ?? "/factory");
-
-  if (!secret || password !== secret) {
-    redirect("/factory/login?error=1");
-  }
-
-  const cookieStore = await cookies();
-  cookieStore.set(FACTORY_COOKIE, sessionToken(secret), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-  });
-
-  redirect(next.startsWith("/factory") ? next : "/factory");
-}
-
 export async function deployFactory() {
-  if (!(await isDashboardAuthorized())) {
-    throw new Error("Unauthorized");
-  }
+  await requireAuthorizedSession();
 
   const token = process.env.FACTORY_GITHUB_TOKEN ?? process.env.GITHUB_TOKEN;
   const config = loadFactoryConfig();

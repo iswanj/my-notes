@@ -18,9 +18,18 @@ import {
   deleteNote,
   listNotes,
 } from "@/lib/notes/notes-repository";
+import { UserMenu } from "@/components/auth/user-menu";
 import { displayTitle } from "@/lib/notes/types";
 
-export function NotesApp() {
+type NotesAppProps = {
+  user: {
+    name?: string | null;
+    image?: string | null;
+    login?: string | null;
+  };
+};
+
+export function NotesApp({ user }: NotesAppProps) {
   const [notes, setNotes] = useState<Awaited<ReturnType<typeof listNotes>> | null>(
     null,
   );
@@ -113,6 +122,7 @@ export function NotesApp() {
       <header className="flex items-center justify-between gap-4 border-b border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950">
         <h1 className="text-lg font-semibold tracking-tight">Notes</h1>
         <div className="flex items-center gap-3">
+          <UserMenu user={user} />
           <button
             ref={newNoteButtonRef}
             type="button"
