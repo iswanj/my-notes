@@ -1,11 +1,19 @@
-export type Note = {
+export type NoteListItem = {
   id: string;
   title: string;
-  content: string;
+  snippet: string;
   updatedAt: string;
 };
 
-export function displayTitle(note: Pick<Note, "title">): string {
+export type NoteDetail = NoteListItem & {
+  markdown: string;
+  blocksJson: string | null;
+};
+
+/** @deprecated use NoteListItem — kept for displayTitle helper */
+export type Note = NoteListItem & { content: string };
+
+export function displayTitle(note: Pick<NoteListItem, "title">): string {
   const trimmed = note.title.trim();
   return trimmed.length > 0 ? trimmed : "Untitled";
 }

@@ -4,6 +4,9 @@ const e2eAuthSecret =
   process.env.E2E_AUTH_SECRET ?? "playwright-e2e-auth-secret-local";
 const authSecret =
   process.env.AUTH_SECRET ?? "playwright-auth-secret-32-chars-min!!";
+const notesEncryptionKeyV1 =
+  process.env.NOTES_ENCRYPTION_KEY_V1 ??
+  Buffer.alloc(32, 42).toString("base64");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -15,7 +18,7 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: {
-    command: "pnpm dev",
+    command: "mkdir -p .data && pnpm notes:migrate && pnpm dev",
     url: "http://127.0.0.1:3000",
     reuseExistingServer: !process.env.CI,
     env: {
@@ -32,6 +35,15 @@ export default defineConfig({
         process.env.AUTH_ALLOWED_GITHUB_LOGINS ?? "e2e-user",
       E2E_AUTH_SECRET: e2eAuthSecret,
       E2E_TEST_GITHUB_LOGIN: process.env.E2E_TEST_GITHUB_LOGIN ?? "e2e-user",
+      TURSO_DATABASE_URL:
+        process.env.TURSO_DATABASE_URL ?? "file:./.data/e2e-notes.db",
+      TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN ?? "",
+      NOTES_ENCRYPTION_ACTIVE_KEY_VERSION:
+        process.env.NOTES_ENCRYPTION_ACTIVE_KEY_VERSION ?? "1",
+      NOTES_ENCRYPTION_KEY_V1: notesEncryptionKeyV1,
+      NOTES_IMAGE_STORAGE: process.env.NOTES_IMAGE_STORAGE ?? "local",
+      NOTES_LOCAL_UPLOAD_DIR:
+        process.env.NOTES_LOCAL_UPLOAD_DIR ?? ".data/e2e-uploads",
     },
   },
   projects: [

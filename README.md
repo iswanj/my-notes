@@ -54,7 +54,11 @@ NOTES_IMAGE_STORAGE=local
 NOTES_LOCAL_UPLOAD_DIR=.data/uploads
 ```
 
-3. After the Turso migration ships with the feature, run the project migrate command once, then `pnpm dev`.
+3. Run migrations once, then `pnpm dev`:
+
+```bash
+pnpm notes:migrate
+```
 
 ### Turso Cloud + Vercel
 

@@ -1,18 +1,40 @@
 import { expect, test } from "@playwright/test";
 
+test.describe.configure({ mode: "serial" });
+
+const e2eAuthSecret =
+  process.env.E2E_AUTH_SECRET ?? "playwright-e2e-auth-secret-local";
+
+async function resetNotesDb(request: import("@playwright/test").APIRequestContext) {
+  await request.post("/api/test/notes/reset", {
+    headers: { "x-e2e-auth-secret": e2eAuthSecret },
+    data: { secret: e2eAuthSecret },
+  });
+}
+
 async function waitForNotesReady(page: import("@playwright/test").Page) {
   await expect(page.getByText("Loading notes…")).not.toBeVisible({
-    timeout: 10_000,
+    timeout: 15_000,
   });
 }
 
 async function waitForAutosave(page: import("@playwright/test").Page) {
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(950);
 }
 
 function newNoteButton(page: import("@playwright/test").Page) {
   return page.getByRole("banner").getByRole("button", { name: "New Note" });
 }
+
+async function editorSurface(page: import("@playwright/test").Page) {
+  const editor = page.locator('[data-testid="note-editor"] .bn-editor');
+  await expect(editor).toBeVisible({ timeout: 15_000 });
+  return editor;
+}
+
+test.beforeEach(async ({ request }) => {
+  await resetNotesDb(request);
+});
 
 test("T1: initial empty load", async ({ page }) => {
   await page.goto("/list");
@@ -28,9 +50,12 @@ test("T2: create note", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
-  await expect(page.locator("#note-title")).toBeFocused();
-  await page.locator("#note-title").fill("My first note");
-  await page.locator("#note-body").fill("Body text for preview");
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("# My first note");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Body text for preview");
+  await waitForAutosave(page);
   await expect(page.getByRole("button", { name: "My first note" })).toBeVisible();
   await expect(
     page.locator("aside").getByText("Body text for preview"),
@@ -41,28 +66,38 @@ test("T3: persistence", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
-  await page.locator("#note-title").fill("Persist me");
-  await page.locator("#note-body").fill("Still here after reload");
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("# Persist me");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Still here after reload");
   await waitForAutosave(page);
+  await expect(page.getByRole("button", { name: "Persist me" })).toBeVisible();
   await page.reload();
   await waitForNotesReady(page);
   await expect(page.getByRole("button", { name: "Persist me" })).toBeVisible();
-  await expect(page.locator("#note-title")).toHaveValue("Persist me");
-  await expect(page.locator("#note-body")).toHaveValue("Still here after reload");
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Still here after reload"),
+  ).toBeVisible();
 });
 
 test("T4: second note ordering", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
-  await page.locator("#note-title").fill("Older note");
-  await page.locator("#note-body").fill("first");
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("# Older note");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("first");
   await waitForAutosave(page);
 
   await newNoteButton(page).click();
-  await expect(page.locator("#note-title")).toHaveValue("");
-  await page.locator("#note-title").fill("Newer note");
-  await page.locator("#note-body").fill("second");
+  const editor2 = await editorSurface(page);
+  await editor2.click();
+  await page.keyboard.type("# Newer note");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("second");
   await waitForAutosave(page);
 
   const listItems = page.locator("aside ul li button");
@@ -74,23 +109,31 @@ test("T5: untitled fallback", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
-  await page.locator("#note-body").fill("Body without title");
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("Body without title");
   await waitForAutosave(page);
-  await expect(page.getByRole("button", { name: "Untitled" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Body without title" }),
+  ).toBeVisible();
 });
 
 test("T6: delete confirm", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
-  await page.locator("#note-title").fill("Remove me");
-  await page.locator("#note-body").fill("bye");
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("# Remove me");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("bye");
   await waitForAutosave(page);
 
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Confirm delete" }).click();
   await expect(page.getByRole("button", { name: "Remove me" })).not.toBeVisible();
   await page.reload();
+  await waitForNotesReady(page);
   await expect(page.getByRole("button", { name: "Remove me" })).not.toBeVisible();
 });
 
@@ -98,7 +141,9 @@ test("T7: delete cancel", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
-  await page.locator("#note-title").fill("Keep me");
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("# Keep me");
   await waitForAutosave(page);
 
   await page.getByRole("button", { name: "Delete" }).click();
@@ -110,21 +155,86 @@ test("T8: multi-select", async ({ page }) => {
   await page.goto("/list");
   await waitForNotesReady(page);
   await newNoteButton(page).click();
-  await page.locator("#note-title").fill("Note A");
-  await page.locator("#note-body").fill("Content A");
+  let editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("# Note A");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Content A");
   await waitForAutosave(page);
 
   await newNoteButton(page).click();
-  await expect(page.locator("#note-title")).toHaveValue("");
-  await page.locator("#note-title").fill("Note B");
-  await page.locator("#note-body").fill("Content B");
+  editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("# Note B");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Content B");
   await waitForAutosave(page);
 
   await page.getByRole("button", { name: "Note A" }).click();
-  await expect(page.locator("#note-title")).toHaveValue("Note A");
-  await expect(page.locator("#note-body")).toHaveValue("Content A");
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Content A"),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Note B" }).click();
-  await expect(page.locator("#note-title")).toHaveValue("Note B");
-  await expect(page.locator("#note-body")).toHaveValue("Content B");
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Content B"),
+  ).toBeVisible();
+});
+
+test("T9: rich block", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await newNoteButton(page).click();
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("# Quote note");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("> A quoted line");
+  await waitForAutosave(page);
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(page.locator('[data-testid="note-editor"]').getByText("A quoted line")).toBeVisible();
+});
+
+test("T11: migration", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.removeItem("notes-migration-done-v1");
+    localStorage.removeItem("notes-migration-prompt-v1");
+  });
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("MyNotesDexie", 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains("notes")) {
+          db.createObjectStore("notes", { keyPath: "id" });
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction("notes", "readwrite");
+        tx.objectStore("notes").put({
+          id: crypto.randomUUID(),
+          title: "Local only",
+          content: "From IndexedDB",
+          updatedAt: new Date().toISOString(),
+        });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  });
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Import" }).click();
+  await expect(page.getByRole("button", { name: "Local only" })).toBeVisible({
+    timeout: 15_000,
+  });
 });
