@@ -180,7 +180,7 @@ type TreePayload = { folders: TreeFolder[]; notes: TreeNote[] };
 
 `getNote` / `saveNote` / encryption envelope unchanged from #14.
 
-**Rename vs editor title:** `renameNote` updates `notes.title` only. `saveNote` continues to update `title_derived`, `snippet_derived`, and ciphertext from editor Markdown; it **does not** overwrite `notes.title` in this issue (tree label stays as renamed unless product later syncs heading → title).
+**Rename vs editor title:** `renameNote` updates `notes.title` only. `saveNote` continues to update `title_derived`, `snippet_derived`, and ciphertext from editor Markdown per [#14](https://github.com/iswanj/my-notes/blob/main/docs/specs/14-blocknote-turso-editor.md) and ATX heading rules from [#26](https://github.com/iswanj/my-notes/blob/main/docs/specs/26-notes-blocknote-ui-fixes.md); it **does not** overwrite `notes.title` in this issue (tree label stays as renamed unless product later syncs heading → title).
 
 ### Module layout
 
