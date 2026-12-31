@@ -33,6 +33,7 @@ export default function BlockNoteEditorInner({
 }: BlockNoteEditorInnerProps) {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noteIdRef = useRef(note.id);
+  const unsavedChangesRef = useRef(false);
 
   const uploadFile = useCallback(
     async (file: File) => {
@@ -106,23 +107,28 @@ export default function BlockNoteEditorInner({
     onFocused?.();
   }, [focusOnMount, onFocused, note.id]);
 
-  const flushSave = useCallback(async () => {
-    if (saveTimer.current) {
-      clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    const markdown = editor.blocksToMarkdownLossy(editor.document);
-    const blocksJson = JSON.stringify(editor.document);
-    try {
-      await saveNote(noteIdRef.current, { markdown, blocksJson });
-      onNoteSaved();
-    } catch {
-      onSaveError?.("Could not save note. Changes are kept until you retry.");
-    }
-  }, [editor, onNoteSaved, onSaveError]);
+  const flushSave = useCallback(
+    async (noteId: string = noteIdRef.current) => {
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      const markdown = editor.blocksToMarkdownLossy(editor.document);
+      const blocksJson = JSON.stringify(editor.document);
+      try {
+        await saveNote(noteId, { markdown, blocksJson });
+        unsavedChangesRef.current = false;
+        onNoteSaved();
+      } catch {
+        onSaveError?.("Could not save note. Changes are kept until you retry.");
+      }
+    },
+    [editor, onNoteSaved, onSaveError],
+  );
 
   useEffect(() => {
     const unsubscribe = editor.onChange(() => {
+      unsavedChangesRef.current = true;
       if (saveTimer.current) {
         clearTimeout(saveTimer.current);
       }
@@ -132,19 +138,21 @@ export default function BlockNoteEditorInner({
     });
     return () => {
       unsubscribe();
-      if (saveTimer.current) {
-        clearTimeout(saveTimer.current);
-      }
     };
   }, [editor, flushSave]);
 
   useEffect(() => {
+    const noteId = note.id;
     return () => {
       if (saveTimer.current) {
         clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      if (unsavedChangesRef.current) {
+        void flushSave(noteId);
       }
     };
-  }, []);
+  }, [note.id, flushSave]);
 
   return (
     <section
