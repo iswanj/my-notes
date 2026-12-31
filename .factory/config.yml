@@ -17,15 +17,15 @@ models:
     id: composer-2.5
   gates:
     spec-writing:
-      id: composer-2.5
+      id: grok-4.7
     spec-review:
-      id: composer-2.5
+      id: grok-4.7
     coding:
-      id: composer-2.5
+      id: grok-4.7
     code-review:
-      id: composer-2.5
+      id: grok-4.7
     addressing-review:
-      id: composer-2.5
+      id: grok-4.7
     qa:
       id: composer-2.5
     qa-failed:
