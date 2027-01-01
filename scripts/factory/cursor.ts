@@ -71,6 +71,20 @@ export async function listArtifacts(agentId: string) {
   return payload.items ?? payload.artifacts ?? [];
 }
 
+export async function downloadArtifact(agentId: string, path: string) {
+  const payload = await cursor<{ url?: string; expiresAt?: string }>(
+    `/agents/${agentId}/artifacts/download?path=${encodeURIComponent(path)}`,
+  );
+  if (!payload.url) {
+    throw new Error(`Cursor artifact download for ${path} returned no URL`);
+  }
+  const response = await fetch(payload.url);
+  if (!response.ok) {
+    throw new Error(`Cursor artifact ${path} download failed: ${response.status}`);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
 export async function createAgent(input: {
   name: string;
   prompt: string;
