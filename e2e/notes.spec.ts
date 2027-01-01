@@ -24,7 +24,16 @@ async function waitForNotesReady(page: import("@playwright/test").Page) {
 }
 
 async function waitForAutosave(page: import("@playwright/test").Page) {
-  await page.waitForTimeout(950);
+  await expect(page.getByTestId("note-save-status")).toHaveText("Saved", {
+    timeout: 10_000,
+  });
+}
+
+async function waitForEditorIdle(page: import("@playwright/test").Page) {
+  await editorSurface(page);
+  await expect(page.getByTestId("note-save-status")).not.toHaveText("Saving...", {
+    timeout: 10_000,
+  });
 }
 
 function addNoteButton(page: import("@playwright/test").Page) {
@@ -607,7 +616,7 @@ test("R9: failed rename rolls back and shows a banner", async ({
   await page.goto("/list");
   await waitForNotesReady(page);
   await addNoteButton(page).click();
-  await editorSurface(page);
+  await waitForEditorIdle(page);
   await expect(treeNote(page, "untitled")).toBeVisible();
   const armed = await request.post("/api/test/notes/fail-next-mutation", {
     headers: { "x-e2e-auth-secret": e2eAuthSecret },
@@ -677,4 +686,236 @@ test("R11: authenticated image upload still works", async ({
 test("R12: factory board remains reachable", async ({ page }) => {
   await page.goto("/factory");
   await expect(page.getByRole("heading", { name: "Task board" })).toBeVisible();
+});
+
+test("T44-type: rapid rich typing keeps every line", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("# T44 heading", { delay: 0 });
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Emoji paragraph 📝", { delay: 0 });
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("```", { delay: 0 });
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("unique-code-body-t44", { delay: 0 });
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("following paragraph t44", { delay: 0 });
+
+  const surface = page.locator('[data-testid="note-editor"]');
+  await expect(surface.getByText("T44 heading")).toBeVisible();
+  await expect(surface.getByText("Emoji paragraph 📝")).toBeVisible();
+  await expect(surface.getByText("unique-code-body-t44")).toBeVisible();
+  await expect(surface.getByText("following paragraph t44")).toBeVisible();
+
+  await waitForAutosave(page);
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("T44 heading"),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Emoji paragraph 📝"),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator('[data-testid="note-editor"]')
+      .getByText("unique-code-body-t44"),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator('[data-testid="note-editor"]')
+      .getByText("following paragraph t44"),
+  ).toBeVisible();
+});
+
+test("T44-net: typing does not save on every keystroke", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  await waitForAutosave(page);
+
+  let savePosts = 0;
+  page.on("request", (request) => {
+    if (request.method() !== "POST") {
+      return;
+    }
+    const payload = request.postData() ?? "";
+    if (payload.includes("clientRevision") && payload.includes("baseRevision")) {
+      savePosts += 1;
+    }
+  });
+
+  const editor = await editorSurface(page);
+  await editor.click();
+  const typed = "abcdefghijklmnopqrstuvwxyz0123456789 extra";
+  await page.keyboard.type(typed, { delay: 20 });
+  expect(savePosts).toBe(0);
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText(typed),
+  ).toBeVisible();
+  await waitForAutosave(page);
+  expect(savePosts).toBeGreaterThanOrEqual(1);
+});
+
+test("T44-switch: note A edits do not leak into note B", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  let editor = await waitForSelectedNote(page, /^untitled$/);
+  await editor.click();
+  await page.keyboard.type("Alpha unique body");
+  await waitForAutosave(page);
+  await renameNote(page, "untitled", "Note A");
+
+  await addNoteButton(page).click();
+  editor = await waitForSelectedNote(page, /^untitled$/);
+  await editor.click();
+  await page.keyboard.type("Beta unique body");
+  await waitForAutosave(page);
+  await renameNote(page, "untitled", "Note B");
+
+  await treeNote(page, "Note A").click();
+  editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type(" unsaved-from-A");
+  await treeNote(page, "Note B").click();
+  await waitForSelectedNote(page, "Note B");
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Beta unique body"),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("unsaved-from-A"),
+  ).not.toBeVisible();
+  await waitForAutosave(page);
+
+  await treeNote(page, "Note A").click();
+  await waitForSelectedNote(page, "Note A");
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("unsaved-from-A"),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Beta unique body"),
+  ).not.toBeVisible();
+});
+
+test("T44-rename: sidebar rename does not reset the editor", async ({
+  page,
+}) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("Body stays after rename");
+  await renameNote(page, "untitled", "Renamed during edit");
+  await editor.click();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Body stays after rename"),
+  ).toBeVisible();
+  await expect(page.locator('[data-testid="note-editor"]')).toBeVisible();
+});
+
+test("T44-fail: failed save keeps local text and retries", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  await waitForAutosave(page);
+  const armed = await request.post("/api/test/notes/fail-next-save", {
+    headers: { "x-e2e-auth-secret": e2eAuthSecret },
+    data: { secret: e2eAuthSecret },
+  });
+  expect(armed.ok()).toBeTruthy();
+
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("Keep this after failed save");
+  await expect(page.getByTestId("note-save-status")).toHaveText(
+    "Could not save note.",
+    { timeout: 10_000 },
+  );
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Keep this after failed save"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Retry" }).click();
+  await waitForAutosave(page);
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(
+    page
+      .locator('[data-testid="note-editor"]')
+      .getByText("Keep this after failed save"),
+  ).toBeVisible();
+});
+
+test("T44-remount: autosave does not remount BlockNote", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  const editor = await editorSurface(page);
+  await editor.evaluate((node) => {
+    node.setAttribute("data-t44-mount", "alive");
+  });
+  await editor.click();
+  await page.keyboard.type("Remount check text");
+  await waitForAutosave(page);
+  await expect(page.locator('[data-testid="note-editor"] .bn-editor')).toHaveAttribute(
+    "data-t44-mount",
+    "alive",
+  );
+});
+
+test("T44-blur: blur flushes without waiting another debounce cycle", async ({
+  page,
+}) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  const editor = await editorSurface(page);
+  await editor.click();
+  await page.keyboard.type("Blur flush body");
+  await page.getByText("Workspace").click();
+  await waitForAutosave(page);
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText("Blur flush body"),
+  ).toBeVisible();
+});
+
+test("T44-unload: dirty reload warns or keeps typed text", async ({ page }) => {
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  const editor = await editorSurface(page);
+  await editor.click();
+  const unique = `unload-${Date.now()}`;
+  await page.keyboard.type(unique);
+
+  let sawDialog = false;
+  page.once("dialog", async (dialog) => {
+    sawDialog = true;
+    await dialog.accept();
+  });
+  await page.reload();
+  await waitForNotesReady(page);
+  const persisted = await page
+    .locator('[data-testid="note-editor"]')
+    .getByText(unique)
+    .isVisible()
+    .catch(() => false);
+  expect(sawDialog || persisted).toBeTruthy();
 });

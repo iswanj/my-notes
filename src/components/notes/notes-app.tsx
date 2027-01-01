@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   startTransition,
 } from "react";
@@ -18,9 +19,11 @@ import {
   listTree,
   renameFolder,
   renameNote,
+  saveNote,
 } from "@/app/notes/actions";
 import { DeleteNoteDialog } from "@/components/notes/delete-note-dialog";
 import { MigrationDialog } from "@/components/notes/migration-dialog";
+import type { NoteEditorApi } from "@/components/notes/block-note-editor-inner";
 import { NoteEditorPane } from "@/components/notes/note-editor-pane";
 import { NotesSidebar } from "@/components/notes/notes-sidebar";
 import { WorkspaceHeader } from "@/components/notes/workspace-header";
@@ -32,8 +35,13 @@ import {
   markMigrationDone,
   readLegacyIndexedDbNotes,
 } from "@/lib/notes/legacy-import";
+import {
+  NoteAutosaveController,
+  type NoteEditorSnapshot,
+  type NoteSaveStatus,
+} from "@/lib/notes/note-autosave";
 import { displayTitle } from "@/lib/notes/types";
-import type { NoteDetail } from "@/lib/notes/types";
+import type { NoteDetail, SaveNoteResult } from "@/lib/notes/types";
 import type { TreeFolder, TreeNote, TreePayload } from "@/lib/notes/tree-types";
 
 type NotesAppProps = {
@@ -53,15 +61,98 @@ export function NotesApp({ initialTree }: NotesAppProps) {
   const [selectedNote, setSelectedNote] = useState<NoteDetail | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [focusEditorNoteId, setFocusEditorNoteId] = useState<string | null>(
+    null,
+  );
+  const [saveStatus, setSaveStatus] = useState<NoteSaveStatus>("saved");
+  const [saveCount, setSaveCount] = useState(0);
+  const [restoreBlocksJson, setRestoreBlocksJson] = useState<string | null>(
     null,
   );
 
   const [migrationOpen, setMigrationOpen] = useState(false);
   const [migrationCount, setMigrationCount] = useState(0);
   const [migrationBusy, setMigrationBusy] = useState(false);
+
+  const editorApiRef = useRef<NoteEditorApi | null>(null);
+  const activeNoteIdRef = useRef<string | null>(null);
+
+  const patchSavedNote = useCallback((result: SaveNoteResult) => {
+    setNotes((current) =>
+      current.map((note) =>
+        note.id === result.id
+          ? { ...note, snippet: result.snippet, updatedAt: result.updatedAt }
+          : note,
+      ),
+    );
+  }, []);
+
+  const [controller] = useState(
+    () =>
+      new NoteAutosaveController(async (noteId, snapshot, baseRevision) =>
+        saveNote(noteId, {
+          markdown: snapshot.markdown,
+          blocksJson: snapshot.blocksJson,
+          clientRevision: snapshot.clientRevision,
+          baseRevision,
+        }),
+      ),
+  );
+
+  useEffect(() => {
+    controller.setListeners({
+      onStatus: (noteId, status) => {
+        if (noteId === activeNoteIdRef.current) {
+          setSaveStatus(status);
+        }
+      },
+      onSaved: (result) => {
+        patchSavedNote(result);
+      },
+      onSaveStart: () => {
+        setSaveCount((count) => count + 1);
+      },
+    });
+  }, [controller, patchSavedNote]);
+
+  useEffect(() => {
+    controller.setSerialize((noteId) => {
+      if (noteId !== activeNoteIdRef.current) {
+        return controller.peekStash(noteId);
+      }
+      return editorApiRef.current?.serialize() ?? controller.peekStash(noteId);
+    });
+    return () => {
+      controller.dispose();
+    };
+  }, [controller]);
+
+  const registerEditorApi = useCallback((api: NoteEditorApi | null) => {
+    editorApiRef.current = api;
+  }, []);
+
+  const serializeActive = useCallback((): NoteEditorSnapshot | null => {
+    return editorApiRef.current?.serialize() ?? null;
+  }, []);
+
+  const flushNote = useCallback(
+    async (noteId: string | null) => {
+      if (!noteId || controller.isDeleted(noteId)) {
+        return true;
+      }
+      const snapshot =
+        noteId === activeNoteIdRef.current
+          ? serializeActive()
+          : controller.peekStash(noteId);
+      const ok = await controller.flush(noteId, snapshot);
+      if (!ok && snapshot) {
+        controller.stashSnapshot(noteId, snapshot);
+      }
+      return ok;
+    },
+    [controller, serializeActive],
+  );
 
   const applyTree = useCallback((tree: TreePayload) => {
     setFolders(tree.folders);
@@ -112,41 +203,129 @@ export function NotesApp({ initialTree }: NotesAppProps) {
   }, [notes, selectedNoteId]);
 
   useEffect(() => {
-    if (!effectiveSelectedId) {
+    const nextId = effectiveSelectedId;
+    const previousId = activeNoteIdRef.current;
+    activeNoteIdRef.current = nextId;
+    controller.setActiveNoteId(nextId);
+
+    if (!nextId) {
       startTransition(() => {
         setSelectedNote(null);
         setEditorError(null);
+        setSaveStatus("saved");
+        setRestoreBlocksJson(null);
       });
       return;
     }
-    if (selectedNote?.id === effectiveSelectedId) {
+
+    if (selectedNote?.id === nextId) {
       return;
     }
+
     let cancelled = false;
     startTransition(() => {
       setEditorError(null);
     });
-    void getNote(effectiveSelectedId)
-      .then((detail) => {
-        if (!cancelled) {
-          startTransition(() => {
-            setSelectedNote(detail);
-            setEditorError(detail ? null : "Could not load that note.");
-          });
+
+    void (async () => {
+      if (previousId && previousId !== nextId) {
+        await flushNote(previousId);
+      }
+      if (cancelled || activeNoteIdRef.current !== nextId) {
+        return;
+      }
+      await controller.waitForIdle(nextId);
+      if (cancelled || activeNoteIdRef.current !== nextId) {
+        return;
+      }
+      try {
+        const detail = await getNote(nextId);
+        if (cancelled || activeNoteIdRef.current !== nextId) {
+          return;
         }
-      })
-      .catch(() => {
-        if (!cancelled) {
+        if (!detail) {
+          startTransition(() => {
+            setSelectedNote(null);
+            setEditorError("Could not load that note.");
+          });
+          return;
+        }
+        controller.seed(detail.id, detail.contentRevision);
+        const stash = controller.takeStash(detail.id);
+        startTransition(() => {
+          setSelectedNoteId(detail.id);
+          setRestoreBlocksJson(stash?.blocksJson ?? null);
+          setSelectedNote(detail);
+          setEditorError(null);
+          setSaveStatus(stash ? "dirty" : "saved");
+        });
+      } catch {
+        if (!cancelled && activeNoteIdRef.current === nextId) {
           startTransition(() => {
             setSelectedNote(null);
             setEditorError("Could not load that note.");
           });
         }
-      });
+      }
+    })();
+
     return () => {
       cancelled = true;
     };
-  }, [effectiveSelectedId, selectedNote?.id]);
+  }, [controller, effectiveSelectedId, flushNote, selectedNote]);
+
+  useEffect(() => {
+    const flushBestEffort = () => {
+      const noteId = activeNoteIdRef.current;
+      if (!noteId || !controller.hasUnsavedWork(noteId)) {
+        return;
+      }
+      const snapshot = serializeActive();
+      if (!snapshot) {
+        return;
+      }
+      void fetch("/api/notes/save", {
+        method: "POST",
+        keepalive: true,
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          noteId,
+          markdown: snapshot.markdown,
+          blocksJson: snapshot.blocksJson,
+          clientRevision: controller.getClientRevision(noteId),
+          baseRevision: controller.getBaseRevision(noteId),
+        }),
+      });
+      void flushNote(noteId);
+    };
+
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!controller.hasUnsavedWork()) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+      flushBestEffort();
+    };
+    const onPageHide = () => {
+      flushBestEffort();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        flushBestEffort();
+      }
+    };
+
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("pagehide", onPageHide);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [controller, flushNote, serializeActive]);
 
   const addParentId = selectedFolderId;
 
@@ -166,6 +345,7 @@ export function NotesApp({ initialTree }: NotesAppProps) {
 
   const handleAddNote = useCallback(async () => {
     setTreeError(null);
+    await flushNote(activeNoteIdRef.current);
     const result = await createNote({ folderId: addParentId });
     if (!result.ok) {
       setTreeError(result.message);
@@ -179,16 +359,21 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       snippet: created.snippet,
       updatedAt: created.updatedAt,
     };
+    controller.seed(created.id, created.contentRevision);
     setNotes((current) => [treeNote, ...current.filter((n) => n.id !== created.id)]);
     if (addParentId) {
       setExpandedFolderIds((current) => new Set(current).add(addParentId));
     }
+    activeNoteIdRef.current = created.id;
+    controller.setActiveNoteId(created.id);
     setFocusEditorNoteId(created.id);
     setSelectedNoteId(created.id);
+    setRestoreBlocksJson(null);
     setSelectedNote(created);
     setEditorError(null);
+    setSaveStatus("saved");
     setSidebarOpen(false);
-  }, [addParentId]);
+  }, [addParentId, controller, flushNote]);
 
   const handleDeleteFolder = useCallback(
     async (folderId: string) => {
@@ -216,6 +401,12 @@ export function NotesApp({ initialTree }: NotesAppProps) {
           }
         }
       }
+      const removedNoteIds = notes
+        .filter((note) => note.folderId && subtreeIds.has(note.folderId))
+        .map((note) => note.id);
+      for (const noteId of removedNoteIds) {
+        controller.markDeleted(noteId);
+      }
       setFolders((current) =>
         current.filter((folder) => !subtreeIds.has(folder.id)),
       );
@@ -241,7 +432,7 @@ export function NotesApp({ initialTree }: NotesAppProps) {
         setTreeError(result.message);
       }
     },
-    [folders, notes, selectedFolderId, selectedNoteId],
+    [controller, folders, notes, selectedFolderId, selectedNoteId],
   );
 
   const handleConfirmDelete = useCallback(async () => {
@@ -250,6 +441,7 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       return;
     }
     const removedId = selectedNote.id;
+    controller.markDeleted(removedId);
     await deleteNote(removedId);
     setDeleteOpen(false);
     const tree = await refreshTree();
@@ -257,28 +449,13 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       (note) => note.id !== removedId,
     );
     setSelectedNoteId(remaining[0]?.id ?? null);
+    setSelectedNote(null);
     if (remaining.length === 0) {
       document
         .querySelector<HTMLButtonElement>('[aria-label="Add note"]')
         ?.focus();
     }
-  }, [notes, refreshTree, selectedNote]);
-
-  const handleNoteSaved = useCallback(() => {
-    setSaveError(null);
-    void refreshTree();
-    const noteId = selectedNote?.id;
-    if (!noteId) {
-      return;
-    }
-    void getNote(noteId).then((detail) => {
-      if (detail) {
-        setSelectedNote((current) =>
-          current?.id === detail.id ? detail : current,
-        );
-      }
-    });
-  }, [refreshTree, selectedNote?.id]);
+  }, [controller, notes, refreshTree, selectedNote]);
 
   const handleCommitRename = useCallback(
     async (nodeId: string, kind: "folder" | "note", name: string) => {
@@ -334,6 +511,21 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       setMigrationBusy(false);
     }
   }, [refreshTree]);
+
+  const handleSelectNote = useCallback(
+    async (noteId: string) => {
+      const note = notes.find((item) => item.id === noteId);
+      setSelectedFolderId(note?.folderId ?? null);
+      setEditingNodeId(null);
+      setSidebarOpen(false);
+      if (noteId === activeNoteIdRef.current) {
+        return;
+      }
+      await flushNote(activeNoteIdRef.current);
+      setSelectedNoteId(noteId);
+    },
+    [flushNote, notes],
+  );
 
   const selectedTreeNote = notes.find((note) => note.id === effectiveSelectedId);
 
@@ -393,11 +585,7 @@ export function NotesApp({ initialTree }: NotesAppProps) {
               setEditingNodeId(null);
             }}
             onSelectNote={(noteId) => {
-              const note = notes.find((item) => item.id === noteId);
-              setSelectedNoteId(noteId);
-              setSelectedFolderId(note?.folderId ?? null);
-              setEditingNodeId(null);
-              setSidebarOpen(false);
+              void handleSelectNote(noteId);
             }}
             onStartRename={(nodeId) => {
               setEditingNodeId(nodeId);
@@ -419,17 +607,49 @@ export function NotesApp({ initialTree }: NotesAppProps) {
             selectedNote?.id !== effectiveSelectedId
           }
           error={editorError}
-          saveError={saveError}
           note={selectedNote}
+          restoreBlocksJson={restoreBlocksJson}
+          saveStatus={saveStatus}
+          saveCount={saveCount}
           focusOnMount={focusEditorNoteId === selectedNote?.id}
           onFocused={() => {
             if (focusEditorNoteId === selectedNote?.id) {
               setFocusEditorNoteId(null);
             }
           }}
-          onNoteSaved={handleNoteSaved}
-          onSaveError={setSaveError}
+          onHydrated={() => {
+            const noteId = selectedNote?.id;
+            if (!noteId) {
+              return;
+            }
+            controller.markHydrated(noteId);
+            if (restoreBlocksJson) {
+              controller.onUserChange(noteId);
+              setRestoreBlocksJson(null);
+            } else {
+              setSaveStatus(controller.getStatus(noteId));
+            }
+          }}
+          onUserChange={() => {
+            const noteId = selectedNote?.id;
+            if (noteId) {
+              controller.onUserChange(noteId);
+            }
+          }}
+          onBlurFlush={() => {
+            const noteId = selectedNote?.id;
+            if (noteId) {
+              void flushNote(noteId);
+            }
+          }}
+          onRetry={() => {
+            const noteId = selectedNote?.id;
+            if (noteId) {
+              void controller.retry(noteId);
+            }
+          }}
           onRequestDelete={() => setDeleteOpen(true)}
+          registerEditorApi={registerEditorApi}
         />
       </div>
 
