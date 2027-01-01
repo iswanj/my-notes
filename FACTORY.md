@@ -124,6 +124,8 @@ If `/deploy` is commented while the card is not Ready to deploy, the Factory dep
 
 Factory PR bodies must include `Factory-Issue: #<number>` and `Refs #<number>`. Do not use `Resolves`, `Fixes`, `Closes`, or other GitHub closing keywords. Those keywords close the issue on merge, and QA cannot start while the issue is closed. The orchestrator reopens a factory issue that closed too early, then closes it only after QA passes and the card reaches Ready to deploy.
 
+Implementation PRs, including QA-fix PRs, should keep the `feat(#<number>)` title. The orchestrator also recognizes `fix(#<number>)` titles and Cursor engineer branches such as `cursor/factory-<number>-software-engineer-...`, so a mistitled fix PR still returns the issue to QA after merge. Spec (`spec(`) and skill (`chore(`) PRs are not treated as implementation PRs. Ready to deploy happens only after a QA pass newer than the latest implementation merge.
+
 ## Required secrets
 
 - `CURSOR_API_KEY`

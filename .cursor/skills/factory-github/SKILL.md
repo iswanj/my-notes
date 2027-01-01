@@ -25,8 +25,11 @@ Before opening or updating any factory PR, scan the body for closing keywords an
 - Skill improvement branch: `factory/<issue>-skills`
 - Spec PR title: `[lead-spec] spec(#<issue>): <short title>`
 - Implementation PR title: `[software-engineer] feat(#<issue>): <short title>` or `[ui-engineer] feat(#<issue>): <short title>`
+- QA-fix implementation PRs keep that same `feat(#<issue>)` title. Do not retitle them `fix(#<issue>)`.
 - Skill PR title: `[lead-spec] chore(#<issue>): improve factory skills`
 - If another role opens a PR, start the title with that role in brackets, for example `[qa-engineer]` or `[lead-review]`, and keep the rest of the title useful.
+
+The orchestrator matches an implementation PR when the body has `Factory-Issue: #<issue>` or the title contains `#<issue>`, and the PR is not a spec (`spec(`) or skill (`chore(`) PR. Implementation matches include a `feat(` or `fix(` title after the optional `[role]` prefix, an `-impl` branch, or a Cursor engineer branch such as `cursor/factory-<issue>-software-engineer-...`. Matching still accepts `fix(#<issue>)` so a mistitled QA-fix PR cannot stick the loop.
 
 ## Rules
 

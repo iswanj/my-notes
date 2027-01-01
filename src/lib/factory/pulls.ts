@@ -6,15 +6,23 @@ export type FactoryPullMatch = {
   head: { ref: string };
 };
 
+const IMPL_TITLE_PREFIXES = ["feat(", "fix("] as const;
+const FACTORY_ENGINEER_BRANCH =
+  /(?:^|\/)factory-\d+-(?:software-engineer|ui-engineer)(?:-|$)/;
+
+function titleStartsWithAny(title: string, prefixes: readonly string[]) {
+  const stripped = stripFactoryPrRolePrefix(title);
+  return prefixes.some((prefix) => title.startsWith(prefix) || stripped.startsWith(prefix));
+}
+
 function titleMatchesKind(title: string, kind: FactoryPrKind) {
-  const body = stripFactoryPrRolePrefix(title);
   if (kind === "spec") {
-    return title.startsWith("spec(") || body.startsWith("spec(");
+    return titleStartsWithAny(title, ["spec("]);
   }
   if (kind === "skills") {
-    return title.startsWith("chore(") || body.startsWith("chore(");
+    return titleStartsWithAny(title, ["chore("]);
   }
-  return title.startsWith("feat(") || body.startsWith("feat(");
+  return titleStartsWithAny(title, IMPL_TITLE_PREFIXES);
 }
 
 function branchMatchesKind(ref: string, kind: FactoryPrKind) {
@@ -24,7 +32,16 @@ function branchMatchesKind(ref: string, kind: FactoryPrKind) {
   if (kind === "skills") {
     return ref.includes("-skills");
   }
-  return ref.includes("-impl");
+  return ref.includes("-impl") || FACTORY_ENGINEER_BRANCH.test(ref);
+}
+
+function isSpecOrSkillsPull(pull: FactoryPullMatch) {
+  return (
+    titleMatchesKind(pull.title, "spec") ||
+    titleMatchesKind(pull.title, "skills") ||
+    branchMatchesKind(pull.head.ref, "spec") ||
+    branchMatchesKind(pull.head.ref, "skills")
+  );
 }
 
 export function pullMatchesIssueKind(
@@ -36,6 +53,9 @@ export function pullMatchesIssueKind(
   const matchesIssue =
     body.includes(`Factory-Issue: #${issueNumber}`) || pull.title.includes(`#${issueNumber}`);
   if (!matchesIssue) {
+    return false;
+  }
+  if (kind === "impl" && isSpecOrSkillsPull(pull)) {
     return false;
   }
   return branchMatchesKind(pull.head.ref, kind) || titleMatchesKind(pull.title, kind);
