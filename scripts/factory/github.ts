@@ -163,6 +163,91 @@ export async function addComment(issueNumber: number, body: string) {
   });
 }
 
+async function githubAllow404<T>(path: string, init?: RequestInit): Promise<T | null> {
+  const response = await fetch(`https://api.github.com${path}`, {
+    ...init,
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token()}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`GitHub ${path} failed: ${response.status} ${text}`);
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
+
+export function githubRepoName() {
+  return repo();
+}
+
+export async function getBranchSha(branch: string) {
+  const payload = await githubAllow404<{ object?: { sha?: string } }>(
+    `/repos/${repo()}/git/ref/heads/${encodeURIComponent(branch)}`,
+  );
+  return payload?.object?.sha ?? null;
+}
+
+export async function createBranch(branch: string, sha: string) {
+  try {
+    await github(`/repos/${repo()}/git/refs`, {
+      method: "POST",
+      body: JSON.stringify({
+        ref: `refs/heads/${branch}`,
+        sha,
+      }),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("Reference already exists")) {
+      return;
+    }
+    throw error;
+  }
+}
+
+export async function getRepoFileSha(path: string, branch: string) {
+  const payload = await githubAllow404<{ sha?: string }>(
+    `/repos/${repo()}/contents/${path
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}?ref=${encodeURIComponent(branch)}`,
+  );
+  return payload?.sha ?? null;
+}
+
+export async function putRepoFile(input: {
+  path: string;
+  branch: string;
+  content: Buffer;
+  message: string;
+}) {
+  const sha = await getRepoFileSha(input.path, input.branch);
+  return github<{ content?: { download_url?: string; html_url?: string } }>(
+    `/repos/${repo()}/contents/${input.path
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        message: input.message,
+        content: input.content.toString("base64"),
+        branch: input.branch,
+        ...(sha ? { sha } : {}),
+      }),
+    },
+  );
+}
+
 export async function setIssueLabels(issueNumber: number, labels: string[]) {
   return github(`/repos/${repo()}/issues/${issueNumber}/labels`, {
     method: "PUT",

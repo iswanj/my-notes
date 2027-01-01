@@ -5,11 +5,13 @@ import {
   formatOrchestratorQaComment,
   parseQaVerdict,
   qaRunAppliesToMerge,
+  selectQaMediaArtifacts,
 } from "../../src/lib/factory/qa-harvest";
 import { getAgent, getRun, isDryRun, listArtifacts } from "./cursor";
 import { addComment, type GitHubComment } from "./github";
+import { uploadQaMediaArtifacts } from "./qa-evidence";
 
-function qaAppliesToMerge(
+function qaCommentAppliesToMerge(
   latestQa: ReturnType<typeof latestQaResult>,
   mergedAt: string,
 ) {
@@ -31,11 +33,10 @@ export async function harvestFinishedQa(input: {
   issueNumber: number;
   comments: GitHubComment[];
   latestImplMergedAt: string;
+  defaultBranch?: string;
 }): Promise<boolean> {
   const latestQa = latestQaResult(input.comments);
-  if (qaAppliesToMerge(latestQa, input.latestImplMergedAt)) {
-    return false;
-  }
+  const qaAlreadyCommented = qaCommentAppliesToMerge(latestQa, input.latestImplMergedAt);
 
   const record = latestAgentRecord(input.comments, "qa");
   if (!record?.agentId || isDryRun()) {
@@ -63,7 +64,7 @@ export async function harvestFinishedQa(input: {
     }
 
     const resultText = run.result ?? "";
-    const verdict = parseQaVerdict(resultText);
+    const verdict = parseQaVerdict(resultText) ?? latestQa?.result ?? null;
     if (!verdict) {
       console.log(
         `#${input.issueNumber}: QA agent ${record.agentId} finished without a pass/fail marker`,
@@ -78,6 +79,27 @@ export async function harvestFinishedQa(input: {
       console.warn(`#${input.issueNumber}: could not list QA artifacts`, error);
     }
 
+    const media = selectQaMediaArtifacts(artifacts, resultText);
+    let uploaded: Awaited<ReturnType<typeof uploadQaMediaArtifacts>>["uploaded"] = [];
+    let failedUploads: Awaited<ReturnType<typeof uploadQaMediaArtifacts>>["failedUploads"] = [];
+    try {
+      const uploadResult = await uploadQaMediaArtifacts({
+        agentId: record.agentId,
+        issue: input.issueNumber,
+        runId: run.id,
+        artifacts: media,
+        defaultBranch: input.defaultBranch ?? "main",
+      });
+      uploaded = uploadResult.uploaded;
+      failedUploads = uploadResult.failedUploads;
+    } catch (error) {
+      console.warn(`#${input.issueNumber}: QA media upload failed`, error);
+      failedUploads = media.map((artifact) => ({
+        path: artifact.path,
+        reason: error instanceof Error ? error.message : "upload failed",
+      }));
+    }
+
     try {
       await addComment(
         input.issueNumber,
@@ -87,7 +109,9 @@ export async function harvestFinishedQa(input: {
           agentId: record.agentId,
           runId: run.id,
           agentResult: resultText,
-          artifacts,
+          uploaded,
+          failedUploads,
+          qaAlreadyCommented,
         }),
       );
     } catch (error) {
