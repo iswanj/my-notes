@@ -15,7 +15,7 @@ import {
 } from "./tree-siblings";
 import type { ActionResult } from "./tree-types";
 import { getTursoClient } from "./turso";
-import type { NoteDetail, NoteListItem } from "./types";
+import type { NoteDetail, NoteListItem, SaveNoteResult } from "./types";
 import { getNextUntitledName } from "./untitled-name";
 
 const CREATE_RETRY_LIMIT = 8;
@@ -45,6 +45,21 @@ function rowToListItem(row: Record<string, unknown>): NoteListItem {
   };
 }
 
+function rowContentRevision(row: Record<string, unknown>): number {
+  const value = Number(row.content_revision ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
+export type SaveNoteForUserResult =
+  | { ok: true; data: SaveNoteResult }
+  | { ok: false; code: "NOT_FOUND"; message: string }
+  | {
+      ok: false;
+      code: "STALE_REVISION";
+      message: string;
+      contentRevision: number;
+    };
+
 export async function listNotesForUser(
   userGithubId: string,
 ): Promise<NoteListItem[]> {
@@ -64,7 +79,7 @@ export async function getNoteForUser(
 ): Promise<NoteDetail | null> {
   const db = await getTursoClient();
   const result = await db.execute({
-    sql: `SELECT id, title_derived, snippet_derived, updated_at, ciphertext, iv, key_version
+    sql: `SELECT id, title_derived, snippet_derived, updated_at, ciphertext, iv, key_version, content_revision
           FROM notes WHERE id = ? AND user_github_id = ?`,
     args: [noteId, userGithubId],
   });
@@ -81,6 +96,7 @@ export async function getNoteForUser(
     ...rowToListItem(row),
     markdown: payload.markdown,
     blocksJson: payload.blocksJson ?? null,
+    contentRevision: rowContentRevision(row),
   };
 }
 
@@ -135,8 +151,8 @@ export async function createNoteForUser(
       await tx.execute({
         sql: `INSERT INTO notes (
                 id, user_github_id, folder_id, title, title_derived, snippet_derived,
-                ciphertext, iv, key_version, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                ciphertext, iv, key_version, updated_at, content_revision
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           id,
           userGithubId,
@@ -148,6 +164,7 @@ export async function createNoteForUser(
           iv,
           keyVersion,
           now,
+          0,
         ],
       });
       const duplicate = await tx.execute({
@@ -177,6 +194,7 @@ export async function createNoteForUser(
           markdown: "",
           blocksJson: payload.blocksJson ?? JSON.stringify([]),
           folderId,
+          contentRevision: 0,
         },
       };
     } catch (error) {
@@ -203,15 +221,31 @@ export async function createNoteForUser(
 export async function saveNoteForUser(
   userGithubId: string,
   noteId: string,
-  data: { markdown: string; blocksJson?: string; imageIds?: string[] },
-): Promise<NoteDetail | null> {
+  data: {
+    markdown: string;
+    blocksJson?: string;
+    imageIds?: string[];
+    baseRevision: number;
+    clientRevision?: number;
+  },
+): Promise<SaveNoteForUserResult> {
   const db = await getTursoClient();
   const existing = await db.execute({
-    sql: `SELECT id FROM notes WHERE id = ? AND user_github_id = ?`,
+    sql: `SELECT id, content_revision FROM notes WHERE id = ? AND user_github_id = ?`,
     args: [noteId, userGithubId],
   });
-  if (existing.rows.length === 0) {
-    return null;
+  const row = existing.rows[0] as Record<string, unknown> | undefined;
+  if (!row) {
+    return { ok: false, code: "NOT_FOUND", message: "Note not found." };
+  }
+  const currentRevision = rowContentRevision(row);
+  if (currentRevision !== data.baseRevision) {
+    return {
+      ok: false,
+      code: "STALE_REVISION",
+      message: "Could not save note.",
+      contentRevision: currentRevision,
+    };
   }
   const title = deriveTitleFromMarkdown(data.markdown);
   const snippet = deriveSnippetFromMarkdown(data.markdown);
@@ -222,9 +256,11 @@ export async function saveNoteForUser(
     imageIds: data.imageIds,
   };
   const { ciphertext, iv, keyVersion } = encryptNotePayload(payload);
-  await db.execute({
-    sql: `UPDATE notes SET title_derived = ?, snippet_derived = ?, ciphertext = ?, iv = ?, key_version = ?, updated_at = ?
-          WHERE id = ? AND user_github_id = ?`,
+  const updated = await db.execute({
+    sql: `UPDATE notes
+          SET title_derived = ?, snippet_derived = ?, ciphertext = ?, iv = ?, key_version = ?,
+              updated_at = ?, content_revision = content_revision + 1
+          WHERE id = ? AND user_github_id = ? AND content_revision = ?`,
     args: [
       title,
       snippet,
@@ -234,15 +270,35 @@ export async function saveNoteForUser(
       now,
       noteId,
       userGithubId,
+      data.baseRevision,
     ],
   });
+  if ((updated.rowsAffected ?? 0) === 0) {
+    const latest = await db.execute({
+      sql: `SELECT content_revision FROM notes WHERE id = ? AND user_github_id = ?`,
+      args: [noteId, userGithubId],
+    });
+    const latestRow = latest.rows[0] as Record<string, unknown> | undefined;
+    if (!latestRow) {
+      return { ok: false, code: "NOT_FOUND", message: "Note not found." };
+    }
+    return {
+      ok: false,
+      code: "STALE_REVISION",
+      message: "Could not save note.",
+      contentRevision: rowContentRevision(latestRow),
+    };
+  }
   return {
-    id: noteId,
-    title,
-    snippet,
-    updatedAt: now,
-    markdown: data.markdown,
-    blocksJson: data.blocksJson ?? null,
+    ok: true,
+    data: {
+      id: noteId,
+      updatedAt: now,
+      snippet,
+      titleDerived: title,
+      contentRevision: data.baseRevision + 1,
+      clientRevision: data.clientRevision ?? 0,
+    },
   };
 }
 
@@ -352,21 +408,24 @@ export async function importLegacyNotesForUser(
     const saved = await saveNoteForUser(userGithubId, detail.data.id, {
       markdown,
       blocksJson: undefined,
+      baseRevision: 0,
+      clientRevision: 0,
     });
-    if (saved) {
+    if (saved.ok) {
+      let updatedAt = saved.data.updatedAt;
       if (item.updatedAt) {
         const db = await getTursoClient();
         await db.execute({
           sql: `UPDATE notes SET updated_at = ? WHERE id = ?`,
           args: [item.updatedAt, detail.data.id],
         });
-        saved.updatedAt = item.updatedAt;
+        updatedAt = item.updatedAt;
       }
       created.push({
-        id: saved.id,
-        title: saved.title,
-        snippet: saved.snippet,
-        updatedAt: saved.updatedAt,
+        id: saved.data.id,
+        title: saved.data.titleDerived,
+        snippet: saved.data.snippet,
+        updatedAt,
       });
     }
   }

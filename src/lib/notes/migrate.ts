@@ -137,4 +137,14 @@ export async function migrateNotesDatabase(db: Client): Promise<void> {
     }
     await recordMigration(db, "002_tree_phase_c");
   }
+
+  if (!(await migrationApplied(db, "003_content_revision"))) {
+    await addColumnIfMissing(
+      db,
+      "notes",
+      "content_revision",
+      `ALTER TABLE notes ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 0`,
+    );
+    await recordMigration(db, "003_content_revision");
+  }
 }
