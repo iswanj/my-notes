@@ -86,6 +86,25 @@ async function github<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+const GITHUB_LIST_PAGE_SIZE = 100;
+const GITHUB_LIST_MAX_PAGES = 100;
+
+/** Fetch every page of a GitHub list endpoint, preserving API order. */
+async function githubList<T>(path: string): Promise<T[]> {
+  const items: T[] = [];
+  for (let page = 1; page <= GITHUB_LIST_MAX_PAGES; page += 1) {
+    const separator = path.includes("?") ? "&" : "?";
+    const batch = await github<T[]>(
+      `${path}${separator}per_page=${GITHUB_LIST_PAGE_SIZE}&page=${page}`,
+    );
+    items.push(...batch);
+    if (batch.length < GITHUB_LIST_PAGE_SIZE) {
+      return items;
+    }
+  }
+  throw new Error(`GitHub ${path} exceeded ${GITHUB_LIST_MAX_PAGES} pages`);
+}
+
 export function labelNames(issue: GitHubIssue) {
   return issue.labels.map((label) => (typeof label === "string" ? label : label.name));
 }
@@ -130,8 +149,8 @@ export async function listFactoryIssues(
   intakeLabel: string,
   state: "open" | "closed" | "all" = "all",
 ) {
-  const issues = await github<GitHubIssue[]>(
-    `/repos/${repo()}/issues?state=${state}&labels=${encodeURIComponent(intakeLabel)}&per_page=100`,
+  const issues = await githubList<GitHubIssue>(
+    `/repos/${repo()}/issues?state=${state}&labels=${encodeURIComponent(intakeLabel)}`,
   );
   return issues.filter((issue) => !issue.pull_request);
 }
@@ -151,8 +170,8 @@ export async function setIssueState(
 }
 
 export async function listComments(issueNumber: number) {
-  return github<GitHubComment[]>(
-    `/repos/${repo()}/issues/${issueNumber}/comments?per_page=100`,
+  return githubList<GitHubComment>(
+    `/repos/${repo()}/issues/${issueNumber}/comments`,
   );
 }
 
@@ -256,15 +275,15 @@ export async function setIssueLabels(issueNumber: number, labels: string[]) {
 }
 
 export async function listOpenPulls() {
-  return github<GitHubPull[]>(`/repos/${repo()}/pulls?state=open&per_page=100`);
+  return githubList<GitHubPull>(`/repos/${repo()}/pulls?state=open`);
 }
 
 export async function listClosedPulls() {
-  return github<GitHubPull[]>(`/repos/${repo()}/pulls?state=closed&per_page=100`);
+  return githubList<GitHubPull>(`/repos/${repo()}/pulls?state=closed`);
 }
 
 export async function listReviews(pullNumber: number) {
-  return github<GitHubReview[]>(`/repos/${repo()}/pulls/${pullNumber}/reviews`);
+  return githubList<GitHubReview>(`/repos/${repo()}/pulls/${pullNumber}/reviews`);
 }
 
 export function findIssuePull(
