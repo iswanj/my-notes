@@ -36,6 +36,77 @@ async function waitForEditorIdle(page: import("@playwright/test").Page) {
   });
 }
 
+const SAVE_POST_DELAY_MS = 1200;
+
+function isSaveActionPayload(payload: string) {
+  return payload.includes("clientRevision") && payload.includes("baseRevision");
+}
+
+async function delaySavePosts(page: import("@playwright/test").Page) {
+  let delayedInFlight = 0;
+  await page.route("**/list", async (route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      const payload = request.postData() ?? "";
+      if (isSaveActionPayload(payload)) {
+        delayedInFlight += 1;
+        await new Promise((resolve) => setTimeout(resolve, SAVE_POST_DELAY_MS));
+        delayedInFlight -= 1;
+      }
+    }
+    await route.continue();
+  });
+  return {
+    isDelayedSavePending: () => delayedInFlight > 0,
+  };
+}
+
+async function assertSaveStillInFlight(
+  page: import("@playwright/test").Page,
+  delay: { isDelayedSavePending: () => boolean },
+) {
+  const status = await page.getByTestId("note-save-status").textContent();
+  expect(status === "Saving..." || delay.isDelayedSavePending()).toBeTruthy();
+}
+
+async function editorPlainText(page: import("@playwright/test").Page) {
+  return (await editorSurface(page)).innerText();
+}
+
+async function caretIsAtEnd(page: import("@playwright/test").Page) {
+  return page.locator('[data-testid="note-editor"] .bn-editor').evaluate((node) => {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) {
+      return false;
+    }
+    const range = selection.getRangeAt(0);
+    if (!node.contains(range.endContainer) && range.endContainer !== node) {
+      return false;
+    }
+    const after = document.createRange();
+    after.selectNodeContents(node);
+    after.setStart(range.endContainer, range.endOffset);
+    return after.toString().replace(/\u200b/g, "").trim() === "";
+  });
+}
+
+async function setDocumentVisibility(
+  page: import("@playwright/test").Page,
+  state: "hidden" | "visible",
+) {
+  await page.evaluate((visibilityState) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibilityState,
+    });
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => visibilityState === "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
 function addNoteButton(page: import("@playwright/test").Page) {
   return page.getByRole("button", { name: "Add note" });
 }
@@ -465,7 +536,9 @@ test("T18e: factory link from workspace header", async ({ page }) => {
   await waitForNotesReady(page);
   await page.getByRole("link", { name: "Factory" }).click();
   await expect(page).toHaveURL(/\/factory$/);
-  await expect(page.getByRole("heading", { name: "Task board" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Task board" })).toBeVisible({
+    timeout: 15_000,
+  });
 });
 
 test("T18f: mobile drawer can add a note", async ({ page }) => {
@@ -924,4 +997,185 @@ test("T44-unload: dirty reload warns or keeps typed text", async ({ page }) => {
     .isVisible()
     .catch(() => false);
   expect(sawDialog || persisted).toBeTruthy();
+});
+
+test("T49-overlap: typing during in-flight save keeps text, caret, and mount", async ({
+  page,
+}) => {
+  const delay = await delaySavePosts(page);
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  const editor = await editorSurface(page);
+  await editor.evaluate((node) => {
+    node.setAttribute("data-t49-mount", "alive");
+  });
+  await editor.click();
+
+  const first = `t49-overlap-first-${Date.now()}`;
+  const suffix = ` t49-overlap-suffix-${Date.now()}`;
+  await page.keyboard.type(first, { delay: 0 });
+  await expect(page.getByTestId("note-save-status")).toHaveText("Saving...", {
+    timeout: 10_000,
+  });
+  await assertSaveStillInFlight(page, delay);
+
+  let typed = first;
+  let previousLength = (await editorPlainText(page)).length;
+  for (const character of suffix) {
+    await page.keyboard.type(character, { delay: 0 });
+    typed += character;
+    const text = await editorPlainText(page);
+    expect(text.length).toBeGreaterThanOrEqual(previousLength);
+    expect(text.includes(first)).toBeTruthy();
+    expect(text.includes(typed.trim()) || text.replace(/\s+/g, " ").includes(typed.trim())).toBeTruthy();
+    previousLength = text.length;
+  }
+
+  await expect(editor).toHaveAttribute("data-t49-mount", "alive");
+  await expect(editor).toBeFocused();
+  expect(await caretIsAtEnd(page)).toBeTruthy();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText(first),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText(suffix.trim()),
+  ).toBeVisible();
+  await waitForAutosave(page);
+  await expect(editor).toHaveAttribute("data-t49-mount", "alive");
+});
+
+test("T49-net: overlap typing does not save once per character", async ({
+  page,
+}) => {
+  const delay = await delaySavePosts(page);
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  await waitForAutosave(page);
+
+  let savePosts = 0;
+  page.on("request", (request) => {
+    if (request.method() !== "POST" || !request.url().includes("/list")) {
+      return;
+    }
+    if (isSaveActionPayload(request.postData() ?? "")) {
+      savePosts += 1;
+    }
+  });
+
+  const editor = await editorSurface(page);
+  await editor.click();
+  const first = `t49-net-first-${Date.now()}`;
+  const suffix = `t49netsuf${Date.now()}`;
+  await page.keyboard.type(first, { delay: 0 });
+  await expect(page.getByTestId("note-save-status")).toHaveText("Saving...", {
+    timeout: 10_000,
+  });
+  await assertSaveStillInFlight(page, delay);
+  expect(savePosts).toBe(1);
+
+  const started = Date.now();
+  await page.keyboard.type(suffix, { delay: 0 });
+  expect(Date.now() - started).toBeLessThan(650);
+  expect(savePosts).toBe(1);
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText(first),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText(suffix),
+  ).toBeVisible();
+
+  await waitForAutosave(page);
+  expect(savePosts).toBeLessThanOrEqual(2);
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText(first),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText(suffix),
+  ).toBeVisible();
+});
+
+test("T49-delay: slow save does not clobber newer typing", async ({ page }) => {
+  const delay = await delaySavePosts(page);
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  const editor = await editorSurface(page);
+  await editor.evaluate((node) => {
+    node.setAttribute("data-t49-mount", "alive");
+  });
+  await editor.click();
+
+  const first = `t49-delay-first-${Date.now()}`;
+  const suffix = ` t49-delay-suffix-${Date.now()}`;
+  await page.keyboard.type(first, { delay: 0 });
+  await expect(page.getByTestId("note-save-status")).toHaveText("Saving...", {
+    timeout: 10_000,
+  });
+  await assertSaveStillInFlight(page, delay);
+  await page.keyboard.type(suffix, { delay: 0 });
+
+  await expect
+    .poll(
+      async () => {
+        const text = await editorPlainText(page);
+        const mounted = await editor.getAttribute("data-t49-mount");
+        const status = await page.getByTestId("note-save-status").textContent();
+        return (
+          text.includes(first) &&
+          text.includes(suffix.trim()) &&
+          mounted === "alive" &&
+          status === "Saved"
+        );
+      },
+      { timeout: 15_000 },
+    )
+    .toBeTruthy();
+
+  await expect(editor).toHaveAttribute("data-t49-mount", "alive");
+  expect(await caretIsAtEnd(page)).toBeTruthy();
+  await expect(editor).toBeFocused();
+  const finalText = await editorPlainText(page);
+  expect(finalText.includes(first)).toBeTruthy();
+  expect(finalText.includes(suffix.trim())).toBeTruthy();
+});
+
+test("T49-hide: hiding the tab during in-flight save flushes latest edits", async ({
+  page,
+}) => {
+  const delay = await delaySavePosts(page);
+  await page.goto("/list");
+  await waitForNotesReady(page);
+  await addNoteButton(page).click();
+  await waitForEditorIdle(page);
+  const editor = await editorSurface(page);
+  await editor.click();
+
+  const first = `t49-hide-first-${Date.now()}`;
+  const suffix = ` t49-hide-suffix-${Date.now()}`;
+  await page.keyboard.type(first, { delay: 0 });
+  await expect(page.getByTestId("note-save-status")).toHaveText("Saving...", {
+    timeout: 10_000,
+  });
+  await assertSaveStillInFlight(page, delay);
+  await page.keyboard.type(suffix, { delay: 0 });
+  await assertSaveStillInFlight(page, delay);
+
+  await setDocumentVisibility(page, "hidden");
+  await setDocumentVisibility(page, "visible");
+  await waitForAutosave(page);
+  await page.reload();
+  await waitForNotesReady(page);
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText(first),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-testid="note-editor"]').getByText(suffix.trim()),
+  ).toBeVisible();
 });

@@ -236,7 +236,9 @@ export class NoteAutosaveController {
 
   async waitForIdle(noteId: string): Promise<void> {
     const record = this.notes.get(noteId);
-    if (!record || (!record.inFlight && !record.pending)) {
+    // Dirty-but-not-in-flight is idle for waiters. A failed save may leave
+    // `pending` set for Retry; that must not hang note-switch waiters.
+    if (!record || !record.inFlight) {
       return;
     }
     await new Promise<void>((resolve) => {
@@ -369,27 +371,25 @@ export class NoteAutosaveController {
       this.listeners.onSaved?.(result.data);
       const pending = record.pending;
       record.pending = null;
-      const typedDuringFlight =
-        pending !== null || record.clientRevision > snapshot.clientRevision;
-      if (typedDuringFlight) {
-        const next =
-          pending ??
-          (() => {
-            const live = this.serialize?.(noteId);
-            return live
-              ? { ...live, clientRevision: record.clientRevision }
-              : null;
-          })();
-        if (next) {
-          const saved = await this.enqueue(noteId, next);
-          this.resolveWaiters(record);
-          return saved;
-        }
+      if (pending) {
+        // A flush was requested during flight. Write that latest snapshot
+        // immediately with the updated baseRevision, still one request at a time.
+        const saved = await this.enqueue(noteId, pending);
+        this.resolveWaiters(record);
+        return saved;
       }
-      if (
-        noteId === this.activeNoteId &&
-        snapshot.clientRevision === record.clientRevision
-      ) {
+      if (record.clientRevision > snapshot.clientRevision) {
+        // User typed during flight, but no flush was requested. Leave debounce
+        // (or a later explicit flush) in charge instead of starting a save storm.
+        record.dirty = true;
+        if (noteId === this.activeNoteId) {
+          record.status = "dirty";
+          this.emitStatus(noteId);
+        }
+        this.resolveWaiters(record);
+        return true;
+      }
+      if (noteId === this.activeNoteId) {
         record.dirty = false;
         record.status = "saved";
         this.emitStatus(noteId);
