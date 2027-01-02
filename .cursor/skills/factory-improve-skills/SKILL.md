@@ -6,7 +6,7 @@ description: Improve factory skills from review comments, QA failures, and compl
 # Improve factory skills
 
 1. Read `.factory/config.yml` and the skills listed for the states this issue passed through.
-2. Read the issue, PR review comments, and QA findings.
+2. Read the issue, lead review (`<!-- factory-review -->`), inline PR threads, human comments, and QA findings (`<!-- factory-qa: pass|fail -->`).
 3. Update only the skill files that would have prevented a real miss or captured a repeated lesson (e.g. spec-review nits, human setup questions, QA harness caveats).
 4. Keep each `SKILL.md` concise. Do not add product code in this gate.
 5. If no skill change is justified, comment that on the issue and stop.
