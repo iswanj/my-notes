@@ -23,7 +23,7 @@ Optional label `factory:ui` routes implementation to the UI engineer.
 
 Edit [`.factory/config.yml`](.factory/config.yml) to change:
 
-- model id for each gate (`models.gates`)
+- model id and params for each gate (`models.gates`)
 - skills used in each state (`skills.byState`)
 - skill auto-improve (`skills.autoImprove`)
 - concurrency and QA runner
@@ -44,6 +44,8 @@ Current gate models:
 | `skill-improve` | `composer-2.5` |
 
 UI coding uses the `coding` model. Unlisted gates fall back to `models.default` (`composer-2.5`).
+
+The `grok-4.7` gates run with Fast off (`fast: false`) and `reasoning_effort: high`. Grok 4.7 defaults to Fast when `fast` is omitted, and Fast uses more usage. Composer gates stay on `composer-2.5` with no Fast param.
 
 ## Skills
 

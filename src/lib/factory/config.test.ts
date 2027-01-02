@@ -13,7 +13,18 @@ describe("factory gate models", () => {
       "code-review",
       "addressing-review",
     ] as const) {
-      assert.equal(modelForGate(config, gate).id, "grok-4.7", gate);
+      const model = modelForGate(config, gate);
+      assert.equal(model.id, "grok-4.7", gate);
+      assert.equal(
+        model.params?.find((param) => param.id === "fast")?.value,
+        "false",
+        gate,
+      );
+      assert.equal(
+        model.params?.find((param) => param.id === "reasoning_effort")?.value,
+        "high",
+        gate,
+      );
     }
   });
 

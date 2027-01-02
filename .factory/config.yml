@@ -18,14 +18,39 @@ models:
   gates:
     spec-writing:
       id: grok-4.7
+      params:
+        - id: reasoning_effort
+          value: high
+        - id: fast
+          value: "false"
     spec-review:
       id: grok-4.7
+      params:
+        - id: reasoning_effort
+          value: high
+        - id: fast
+          value: "false"
     coding:
       id: grok-4.7
+      params:
+        - id: reasoning_effort
+          value: high
+        - id: fast
+          value: "false"
     code-review:
       id: grok-4.7
+      params:
+        - id: reasoning_effort
+          value: high
+        - id: fast
+          value: "false"
     addressing-review:
       id: grok-4.7
+      params:
+        - id: reasoning_effort
+          value: high
+        - id: fast
+          value: "false"
     qa:
       id: composer-2.5
     qa-failed:
