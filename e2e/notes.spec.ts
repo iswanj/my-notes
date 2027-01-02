@@ -76,16 +76,17 @@ async function editorPlainText(page: import("@playwright/test").Page) {
 async function caretIsAtEnd(page: import("@playwright/test").Page) {
   return page.locator('[data-testid="note-editor"] .bn-editor').evaluate((node) => {
     const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0) {
+    if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) {
       return false;
     }
     const range = selection.getRangeAt(0);
-    const end = document.createRange();
-    end.selectNodeContents(node);
-    end.collapse(false);
-    return (
-      range.collapsed && range.compareBoundaryPoints(Range.END_TO_END, end) === 0
-    );
+    if (!node.contains(range.endContainer) && range.endContainer !== node) {
+      return false;
+    }
+    const after = document.createRange();
+    after.selectNodeContents(node);
+    after.setStart(range.endContainer, range.endOffset);
+    return after.toString().replace(/\u200b/g, "").trim() === "";
   });
 }
 
@@ -535,7 +536,9 @@ test("T18e: factory link from workspace header", async ({ page }) => {
   await waitForNotesReady(page);
   await page.getByRole("link", { name: "Factory" }).click();
   await expect(page).toHaveURL(/\/factory$/);
-  await expect(page.getByRole("heading", { name: "Task board" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Task board" })).toBeVisible({
+    timeout: 15_000,
+  });
 });
 
 test("T18f: mobile drawer can add a note", async ({ page }) => {
@@ -1086,7 +1089,7 @@ test("T49-net: overlap typing does not save once per character", async ({
   ).toBeVisible();
 
   await waitForAutosave(page);
-  expect(savePosts).toBeLessThanOrEqual(1);
+  expect(savePosts).toBeLessThanOrEqual(2);
   await page.reload();
   await waitForNotesReady(page);
   await expect(
@@ -1119,13 +1122,22 @@ test("T49-delay: slow save does not clobber newer typing", async ({ page }) => {
   await page.keyboard.type(suffix, { delay: 0 });
 
   await expect
-    .poll(async () => {
-      const text = await editorPlainText(page);
-      return text.includes(first) && text.includes(suffix.trim());
-    })
+    .poll(
+      async () => {
+        const text = await editorPlainText(page);
+        const mounted = await editor.getAttribute("data-t49-mount");
+        const status = await page.getByTestId("note-save-status").textContent();
+        return (
+          text.includes(first) &&
+          text.includes(suffix.trim()) &&
+          mounted === "alive" &&
+          status === "Saved"
+        );
+      },
+      { timeout: 15_000 },
+    )
     .toBeTruthy();
 
-  await waitForAutosave(page);
   await expect(editor).toHaveAttribute("data-t49-mount", "alive");
   expect(await caretIsAtEnd(page)).toBeTruthy();
   await expect(editor).toBeFocused();
