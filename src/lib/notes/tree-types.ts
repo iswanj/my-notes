@@ -1,6 +1,11 @@
 export type ActionResult<T> =
   | { ok: true; data: T }
-  | { ok: false; code: string; message: string };
+  | {
+      ok: false;
+      code: string;
+      message: string;
+      contentRevision?: number;
+    };
 
 export type TreeFolder = {
   id: string;

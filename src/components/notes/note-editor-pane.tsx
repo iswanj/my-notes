@@ -1,30 +1,42 @@
 "use client";
 
 import { BlockNoteEditor } from "@/components/notes/block-note-editor";
+import type { NoteEditorApi } from "@/components/notes/block-note-editor-inner";
+import type { NoteSaveStatus } from "@/lib/notes/note-autosave";
 import type { NoteDetail } from "@/lib/notes/types";
 
 type NoteEditorPaneProps = {
   loading: boolean;
   error: string | null;
-  saveError: string | null;
   note: NoteDetail | null;
+  restoreBlocksJson?: string | null;
+  saveStatus: NoteSaveStatus;
+  saveCount: number;
   focusOnMount: boolean;
   onFocused: () => void;
-  onNoteSaved: () => void;
-  onSaveError: (message: string) => void;
+  onHydrated: () => void;
+  onUserChange: () => void;
+  onBlurFlush: () => void;
+  onRetry: () => void;
   onRequestDelete: () => void;
+  registerEditorApi: (api: NoteEditorApi | null) => void;
 };
 
 export function NoteEditorPane({
   loading,
   error,
-  saveError,
   note,
+  restoreBlocksJson = null,
+  saveStatus,
+  saveCount,
   focusOnMount,
   onFocused,
-  onNoteSaved,
-  onSaveError,
+  onHydrated,
+  onUserChange,
+  onBlurFlush,
+  onRetry,
   onRequestDelete,
+  registerEditorApi,
 }: NoteEditorPaneProps) {
   return (
     <main
@@ -46,25 +58,21 @@ export function NoteEditorPane({
           {error}
         </div>
       ) : note ? (
-        <>
-          {saveError ? (
-            <p
-              className="border-b border-amber-900 bg-amber-950/40 px-4 py-2 text-sm text-amber-100"
-              role="status"
-            >
-              {saveError}
-            </p>
-          ) : null}
-          <BlockNoteEditor
-            key={note.id}
-            note={note}
-            focusOnMount={focusOnMount}
-            onFocused={onFocused}
-            onNoteSaved={onNoteSaved}
-            onSaveError={onSaveError}
-            onRequestDelete={onRequestDelete}
-          />
-        </>
+        <BlockNoteEditor
+          key={note.id}
+          note={note}
+          restoreBlocksJson={restoreBlocksJson}
+          saveStatus={saveStatus}
+          saveCount={saveCount}
+          focusOnMount={focusOnMount}
+          onFocused={onFocused}
+          onHydrated={onHydrated}
+          onUserChange={onUserChange}
+          onBlurFlush={onBlurFlush}
+          onRetry={onRetry}
+          onRequestDelete={onRequestDelete}
+          registerEditorApi={registerEditorApi}
+        />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-sm text-zinc-400">
           <p>Select a note or create one with Add note.</p>

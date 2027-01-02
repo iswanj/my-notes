@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 
 import { requireAuthorizedSession } from "@/lib/auth/session";
@@ -10,7 +9,9 @@ import {
 } from "@/lib/notes/folder-action";
 import {
   consumeFailNextMutation,
+  consumeFailNextSave,
   forcedMutationFailure,
+  forcedSaveFailure,
 } from "@/lib/notes/e2e-hooks";
 import { deleteFolderForUser } from "@/lib/notes/folders-service";
 import {
@@ -23,7 +24,7 @@ import {
   saveNoteForUser,
 } from "@/lib/notes/notes-service";
 import { listTreeForUser } from "@/lib/notes/tree-service";
-import type { NoteDetail, NoteListItem } from "@/lib/notes/types";
+import type { NoteDetail, NoteListItem, SaveNoteResult } from "@/lib/notes/types";
 import type {
   ActionResult,
   TreeFolder,
@@ -39,10 +40,6 @@ function userId(session: Awaited<ReturnType<typeof requireAuthorizedSession>>) {
   return id;
 }
 
-function revalidateList() {
-  revalidatePath("/list");
-}
-
 async function runMutation<T>(
   work: () => Promise<ActionResult<T>>,
 ): Promise<ActionResult<T>> {
@@ -50,11 +47,7 @@ async function runMutation<T>(
     return forcedMutationFailure();
   }
   try {
-    const result = await work();
-    if (result.ok) {
-      revalidateList();
-    }
-    return result;
+    return await work();
   } catch (error) {
     unstable_rethrow(error);
     return {
@@ -130,23 +123,55 @@ export async function deleteFolder(input: {
 
 export async function saveNote(
   noteId: string,
-  data: { markdown: string; blocksJson?: string; imageIds?: string[] },
-): Promise<NoteDetail | null> {
+  data: {
+    markdown: string;
+    blocksJson?: string;
+    imageIds?: string[];
+    clientRevision: number;
+    baseRevision: number;
+  },
+): Promise<ActionResult<SaveNoteResult>> {
   const session = await requireAuthorizedSession();
-  const saved = await saveNoteForUser(userId(session), noteId, data);
-  if (saved) {
-    revalidateList();
+  if (consumeFailNextSave()) {
+    return forcedSaveFailure();
   }
-  return saved;
+  try {
+    const saved = await saveNoteForUser(userId(session), noteId, data);
+    if (!saved.ok) {
+      if (saved.code === "STALE_REVISION") {
+        return {
+          ok: false,
+          code: "STALE_REVISION",
+          message: "Could not save note.",
+          contentRevision: saved.contentRevision,
+        };
+      }
+      return {
+        ok: false,
+        code: "NOT_FOUND",
+        message: "Could not save note.",
+      };
+    }
+    return {
+      ok: true,
+      data: {
+        ...saved.data,
+        clientRevision: data.clientRevision,
+      },
+    };
+  } catch (error) {
+    unstable_rethrow(error);
+    return {
+      ok: false,
+      code: "SERVER_ERROR",
+      message: "Could not save note.",
+    };
+  }
 }
 
 export async function deleteNote(noteId: string): Promise<boolean> {
   const session = await requireAuthorizedSession();
-  const deleted = await deleteNoteForUser(userId(session), noteId);
-  if (deleted) {
-    revalidateList();
-  }
-  return deleted;
+  return deleteNoteForUser(userId(session), noteId);
 }
 
 export async function importLegacyNotes(
@@ -157,7 +182,5 @@ export async function importLegacyNotes(
   }>,
 ): Promise<NoteListItem[]> {
   const session = await requireAuthorizedSession();
-  const imported = await importLegacyNotesForUser(userId(session), legacy);
-  revalidateList();
-  return imported;
+  return importLegacyNotesForUser(userId(session), legacy);
 }

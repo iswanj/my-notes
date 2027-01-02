@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { clearE2eFailFlags } from "@/lib/notes/e2e-hooks";
 import { resetNotesDatabase } from "@/lib/notes/notes-service";
 
 function e2eEnabled() {
@@ -31,13 +32,7 @@ export async function POST(request: Request) {
   }
 
   await resetNotesDatabase();
-  try {
-    const { unlink } = await import("node:fs/promises");
-    const { join } = await import("node:path");
-    await unlink(join(process.cwd(), ".data", "e2e-fail-next-mutation"));
-  } catch {
-    // Flag may not exist.
-  }
+  clearE2eFailFlags();
 
   const uploadDir =
     process.env.NOTES_LOCAL_UPLOAD_DIR ?? ".data/uploads";

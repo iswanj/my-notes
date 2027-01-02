@@ -7,28 +7,58 @@ function e2eHooksEnabled(): boolean {
   );
 }
 
-function flagPath(): string {
+function mutationFlagPath(): string {
   return join(process.cwd(), ".data", "e2e-fail-next-mutation");
 }
 
-export function armFailNextMutation(): void {
+function saveFlagPath(): string {
+  return join(process.cwd(), ".data", "e2e-fail-next-save");
+}
+
+function armFlag(path: string): void {
   if (!e2eHooksEnabled()) {
     return;
   }
   mkdirSync(join(process.cwd(), ".data"), { recursive: true });
-  writeFileSync(flagPath(), "1", "utf8");
+  writeFileSync(path, "1", "utf8");
 }
 
-export function consumeFailNextMutation(): boolean {
-  if (!e2eHooksEnabled() || !existsSync(flagPath())) {
+function consumeFlag(path: string): boolean {
+  if (!e2eHooksEnabled() || !existsSync(path)) {
     return false;
   }
   try {
-    unlinkSync(flagPath());
+    unlinkSync(path);
   } catch {
     return false;
   }
   return true;
+}
+
+export function armFailNextMutation(): void {
+  armFlag(mutationFlagPath());
+}
+
+export function consumeFailNextMutation(): boolean {
+  return consumeFlag(mutationFlagPath());
+}
+
+export function armFailNextSave(): void {
+  armFlag(saveFlagPath());
+}
+
+export function consumeFailNextSave(): boolean {
+  return consumeFlag(saveFlagPath());
+}
+
+export function clearE2eFailFlags(): void {
+  for (const path of [mutationFlagPath(), saveFlagPath()]) {
+    try {
+      unlinkSync(path);
+    } catch {
+      // Flag may not exist.
+    }
+  }
 }
 
 export function forcedMutationFailure(): {
@@ -40,5 +70,17 @@ export function forcedMutationFailure(): {
     ok: false,
     code: "FORCED_ERROR",
     message: "Could not update the tree.",
+  };
+}
+
+export function forcedSaveFailure(): {
+  ok: false;
+  code: string;
+  message: string;
+} {
+  return {
+    ok: false,
+    code: "FORCED_ERROR",
+    message: "Could not save note.",
   };
 }

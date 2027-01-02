@@ -8,6 +8,16 @@ export type NoteListItem = {
 export type NoteDetail = NoteListItem & {
   markdown: string;
   blocksJson: string | null;
+  contentRevision: number;
+};
+
+export type SaveNoteResult = {
+  id: string;
+  updatedAt: string;
+  snippet: string;
+  titleDerived: string;
+  contentRevision: number;
+  clientRevision: number;
 };
 
 /** @deprecated use NoteListItem — kept for displayTitle helper */
