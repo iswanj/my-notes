@@ -77,6 +77,7 @@ export function NotesApp({ initialTree }: NotesAppProps) {
 
   const editorApiRef = useRef<NoteEditorApi | null>(null);
   const activeNoteIdRef = useRef<string | null>(null);
+  const unloadSaveInFlightRef = useRef(false);
 
   const patchSavedNote = useCallback((result: SaveNoteResult) => {
     setNotes((current) =>
@@ -280,10 +281,15 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       if (!noteId || !controller.hasUnsavedWork(noteId)) {
         return;
       }
+      if (controller.isSaveInFlight(noteId) || unloadSaveInFlightRef.current) {
+        return;
+      }
       const snapshot = serializeActive();
       if (!snapshot) {
         return;
       }
+      unloadSaveInFlightRef.current = true;
+      const clientRevision = controller.getClientRevision(noteId);
       void fetch("/api/notes/save", {
         method: "POST",
         keepalive: true,
@@ -293,11 +299,38 @@ export function NotesApp({ initialTree }: NotesAppProps) {
           noteId,
           markdown: snapshot.markdown,
           blocksJson: snapshot.blocksJson,
-          clientRevision: controller.getClientRevision(noteId),
+          clientRevision,
           baseRevision: controller.getBaseRevision(noteId),
         }),
-      });
-      void flushNote(noteId);
+      })
+        .then(async (response) => {
+          const payload = (await response.json()) as
+            | {
+                ok: true;
+                data: { contentRevision: number; clientRevision: number };
+              }
+            | {
+                ok: false;
+                code?: string;
+                contentRevision?: number;
+              };
+          if (payload.ok) {
+            controller.acknowledgeExternalSave(noteId, payload.data);
+            return;
+          }
+          if (
+            payload.code === "STALE_REVISION" &&
+            typeof payload.contentRevision === "number"
+          ) {
+            controller.seed(noteId, payload.contentRevision);
+          }
+        })
+        .catch(() => {
+          // Best-effort unload; the beforeunload prompt still warns.
+        })
+        .finally(() => {
+          unloadSaveInFlightRef.current = false;
+        });
     };
 
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -325,7 +358,7 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [controller, flushNote, serializeActive]);
+  }, [controller, serializeActive]);
 
   const addParentId = selectedFolderId;
 
@@ -404,9 +437,9 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       const removedNoteIds = notes
         .filter((note) => note.folderId && subtreeIds.has(note.folderId))
         .map((note) => note.id);
-      for (const noteId of removedNoteIds) {
-        controller.markDeleted(noteId);
-      }
+      const previousSelectedNoteId = selectedNoteId;
+      const previousSelectedNote = selectedNote;
+      const previousSelectedFolderId = selectedFolderId;
       setFolders((current) =>
         current.filter((folder) => !subtreeIds.has(folder.id)),
       );
@@ -429,10 +462,17 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       if (!result.ok) {
         setFolders(previousFolders);
         setNotes(previousNotes);
+        setSelectedFolderId(previousSelectedFolderId);
+        setSelectedNoteId(previousSelectedNoteId);
+        setSelectedNote(previousSelectedNote);
         setTreeError(result.message);
+        return;
+      }
+      for (const noteId of removedNoteIds) {
+        controller.markDeleted(noteId);
       }
     },
-    [controller, folders, notes, selectedFolderId, selectedNoteId],
+    [controller, folders, notes, selectedFolderId, selectedNote, selectedNoteId],
   );
 
   const handleConfirmDelete = useCallback(async () => {
@@ -441,9 +481,13 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       return;
     }
     const removedId = selectedNote.id;
-    controller.markDeleted(removedId);
-    await deleteNote(removedId);
+    const deleted = await deleteNote(removedId);
     setDeleteOpen(false);
+    if (!deleted) {
+      setTreeError("Could not delete that note.");
+      return;
+    }
+    controller.markDeleted(removedId);
     const tree = await refreshTree();
     const remaining = (tree?.notes ?? notes).filter(
       (note) => note.id !== removedId,

@@ -157,6 +157,38 @@ export class NoteAutosaveController {
     return this.deleted.has(noteId);
   }
 
+  isSaveInFlight(noteId: string): boolean {
+    return Boolean(this.notes.get(noteId)?.inFlight);
+  }
+
+  acknowledgeExternalSave(
+    noteId: string,
+    result: Pick<SaveNoteResult, "contentRevision" | "clientRevision">,
+  ): void {
+    if (this.deleted.has(noteId)) {
+      return;
+    }
+    const record = this.notes.get(noteId);
+    if (!record) {
+      return;
+    }
+    if (result.contentRevision > record.baseRevision) {
+      record.baseRevision = result.contentRevision;
+    }
+    if (record.inFlight) {
+      return;
+    }
+    if (
+      noteId === this.activeNoteId &&
+      result.clientRevision === record.clientRevision
+    ) {
+      record.dirty = false;
+      record.pending = null;
+      record.status = "saved";
+      this.emitStatus(noteId);
+    }
+  }
+
   hasUnsavedWork(noteId?: string | null): boolean {
     if (noteId) {
       const record = this.notes.get(noteId);

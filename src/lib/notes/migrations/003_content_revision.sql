@@ -1,1 +1,0 @@
-ALTER TABLE notes ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 0;

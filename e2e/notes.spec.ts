@@ -741,13 +741,18 @@ test("T44-net: typing does not save on every keystroke", async ({ page }) => {
   await waitForAutosave(page);
 
   let savePosts = 0;
+  let otherActionPosts = 0;
   page.on("request", (request) => {
-    if (request.method() !== "POST") {
+    if (request.method() !== "POST" || !request.url().includes("/list")) {
       return;
     }
     const payload = request.postData() ?? "";
     if (payload.includes("clientRevision") && payload.includes("baseRevision")) {
       savePosts += 1;
+      return;
+    }
+    if (request.headers()["next-action"]) {
+      otherActionPosts += 1;
     }
   });
 
@@ -761,6 +766,7 @@ test("T44-net: typing does not save on every keystroke", async ({ page }) => {
   ).toBeVisible();
   await waitForAutosave(page);
   expect(savePosts).toBeGreaterThanOrEqual(1);
+  expect(otherActionPosts).toBe(0);
 });
 
 test("T44-switch: note A edits do not leak into note B", async ({ page }) => {

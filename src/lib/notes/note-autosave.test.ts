@@ -155,4 +155,29 @@ describe("NoteAutosaveController", () => {
     assert.equal(saved, 0);
     assert.equal(controller.isDeleted("n1"), true);
   });
+
+  it("acknowledges an external unload save without requiring another write", async () => {
+    let saves = 0;
+    const controller = new NoteAutosaveController(async (noteId, snapshot, base) => {
+      saves += 1;
+      return okSave(noteId, snapshot, base);
+    });
+    controller.seed("n1", 0);
+    controller.setActiveNoteId("n1");
+    controller.markHydrated("n1");
+    controller.onUserChange("n1");
+    controller.acknowledgeExternalSave("n1", {
+      contentRevision: 1,
+      clientRevision: 1,
+    });
+    assert.equal(controller.getBaseRevision("n1"), 1);
+    assert.equal(controller.getStatus("n1"), "saved");
+    assert.equal(controller.hasUnsavedWork("n1"), false);
+    const flushed = await controller.flush("n1", {
+      markdown: "already saved",
+      blocksJson: "[]",
+    });
+    assert.equal(flushed, true);
+    assert.equal(saves, 0);
+  });
 });
