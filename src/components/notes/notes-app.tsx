@@ -150,6 +150,7 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       if (!ok && snapshot) {
         controller.stashSnapshot(noteId, snapshot);
       }
+      await controller.waitForIdle(noteId);
       return ok;
     },
     [controller, serializeActive],
@@ -281,10 +282,15 @@ export function NotesApp({ initialTree }: NotesAppProps) {
       if (!noteId || !controller.hasUnsavedWork(noteId)) {
         return;
       }
+      const snapshot = serializeActive();
       if (controller.isSaveInFlight(noteId) || unloadSaveInFlightRef.current) {
+        // Keep a single write path: record the latest snapshot as pending and
+        // let the in-flight save finish before another write at this baseRevision.
+        if (snapshot) {
+          void controller.flush(noteId, snapshot);
+        }
         return;
       }
-      const snapshot = serializeActive();
       if (!snapshot) {
         return;
       }

@@ -84,7 +84,9 @@ describe("NoteAutosaveController", () => {
   });
 
   it("advances baseRevision even when the response clientRevision is stale", async () => {
+    const bases: number[] = [];
     const controller = new NoteAutosaveController(async (noteId, snapshot, base) => {
+      bases.push(base);
       return okSave(noteId, snapshot, base);
     });
     controller.seed("n1", 0);
@@ -100,8 +102,107 @@ describe("NoteAutosaveController", () => {
     controller.setSerialize(() => ({ markdown: "new", blocksJson: "[]" }));
     await flushPromise;
     await controller.waitForIdle("n1");
+    assert.equal(controller.getBaseRevision("n1"), 1);
+    assert.equal(controller.getClientRevision("n1"), 2);
+    assert.equal(controller.getStatus("n1"), "dirty");
+    await controller.flush("n1");
+    await controller.waitForIdle("n1");
+    assert.deepEqual(bases, [0, 1]);
     assert.equal(controller.getBaseRevision("n1"), 2);
     assert.equal(controller.getClientRevision("n1"), 2);
+    assert.equal(controller.getStatus("n1"), "saved");
+  });
+
+  it("does not start a second save after a bare onUserChange during flight", async () => {
+    let started = 0;
+    let releaseFirst: (() => void) | undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const controller = new NoteAutosaveController(async (noteId, snapshot, base) => {
+      started += 1;
+      if (started === 1) {
+        await firstGate;
+      }
+      return okSave(noteId, snapshot, base);
+    });
+    controller.seed("n1", 0);
+    controller.setActiveNoteId("n1");
+    controller.markHydrated("n1");
+    controller.setSerialize(() => ({
+      markdown: "typed-during-flight",
+      blocksJson: '["typed-during-flight"]',
+    }));
+    controller.onUserChange("n1");
+    const firstFlush = controller.flush("n1", {
+      markdown: "first",
+      blocksJson: '["first"]',
+    });
+    controller.onUserChange("n1");
+    assert.equal(started, 1);
+    releaseFirst?.();
+    await firstFlush;
+    await controller.waitForIdle("n1");
+    assert.equal(started, 1);
+    assert.equal(controller.getBaseRevision("n1"), 1);
+    assert.equal(controller.getStatus("n1"), "dirty");
+    assert.equal(controller.hasUnsavedWork("n1"), true);
+  });
+
+  it("marks dirty after flight even when serialize is unavailable, then flush writes the latest snapshot", async () => {
+    const payloads: string[] = [];
+    const bases: number[] = [];
+    let releaseFirst: (() => void) | undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let started = 0;
+    const controller = new NoteAutosaveController(async (noteId, snapshot, base) => {
+      started += 1;
+      payloads.push(snapshot.markdown);
+      bases.push(base);
+      if (started === 1) {
+        await firstGate;
+      }
+      return okSave(noteId, snapshot, base);
+    });
+    controller.seed("n1", 0);
+    controller.setActiveNoteId("n1");
+    controller.markHydrated("n1");
+    controller.setSerialize(() => null);
+    controller.onUserChange("n1");
+    const firstFlush = controller.flush("n1", {
+      markdown: "first",
+      blocksJson: '["first"]',
+    });
+    controller.onUserChange("n1");
+    releaseFirst?.();
+    await firstFlush;
+    await controller.waitForIdle("n1");
+    assert.equal(started, 1);
+    assert.equal(controller.getStatus("n1"), "dirty");
+    assert.equal(controller.getBaseRevision("n1"), 1);
+    controller.setSerialize(() => ({
+      markdown: "latest",
+      blocksJson: '["latest"]',
+    }));
+    await controller.flush("n1");
+    await controller.waitForIdle("n1");
+    assert.deepEqual(payloads, ["first", "latest"]);
+    assert.deepEqual(bases, [0, 1]);
+    assert.equal(controller.getStatus("n1"), "saved");
+  });
+
+  it("does not hang waitForIdle when the note is dirty but not in flight", async () => {
+    const controller = new NoteAutosaveController(async (noteId, snapshot, base) => {
+      return okSave(noteId, snapshot, base);
+    });
+    controller.seed("n1", 0);
+    controller.setActiveNoteId("n1");
+    controller.markHydrated("n1");
+    controller.onUserChange("n1");
+    await controller.waitForIdle("n1");
+    assert.equal(controller.getStatus("n1"), "dirty");
   });
 
   it("refreshes baseRevision on STALE_REVISION without applying body fields", async () => {
