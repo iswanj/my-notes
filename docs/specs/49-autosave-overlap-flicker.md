@@ -83,7 +83,7 @@ Out of scope:
 
 4. **Queued flush during flight** — Given a save in flight, when debounce fires again or the editor blurs, then the controller stores the latest snapshot as pending and does not start a second concurrent write. When the in-flight save succeeds, that pending snapshot is saved with the new `baseRevision`.
 
-5. **Hide / navigate away** — Given dirty or in-flight edits, when the tab becomes `hidden` or the user reloads, then the latest local snapshot is flushed (keepalive `/api/notes/save` and/or controller flush) without data loss, and a completed **Saved** state still reloads the persisted text. Unload must not start two writes with the same `baseRevision`.
+5. **Hide / navigate away** — Given dirty edits, including the case where a save is still in flight and newer text was typed after that save started, when the tab becomes `hidden` or the user reloads, then the latest local snapshot is flushed (keepalive `/api/notes/save` and/or controller flush) without data loss, and a completed **Saved** state still reloads the persisted text. Unload must not start two writes with the same `baseRevision`.
 
 6. **Regression** — Existing Playwright notes coverage, including T44-type/net/switch/rename/fail/remount/blur/unload, still passes. Failed save + **Retry** still keeps local text. Auth for `saveNote` is unchanged.
 
@@ -111,7 +111,7 @@ Keep one in-flight save per note. Change completion handling:
 
 1. On success, always store returned `contentRevision` as `baseRevision` and patch sidebar metadata. Never write response bodies into BlockNote.
 2. If `pending` is set, immediately enqueue that latest pending snapshot with the updated `baseRevision`. Pending means a flush was requested during flight.
-3. If `pending` is empty and `clientRevision` is newer than the saved snapshot, **do not** serialize-and-save immediately. Mark dirty, set status `dirty` when this note is active, and rely on the existing debounce timer (restarted by `onUserChange`) or a later explicit flush.
+3. If `pending` is empty and `clientRevision` is newer than the saved snapshot, **do not** serialize-and-save immediately. Mark dirty and, when this note is active, set status to **Unsaved changes** (`dirty`). Do not leave status on `Saving...`. This must happen even if a later serialize would return null. Rely on the existing debounce timer (restarted by `onUserChange`) or a later explicit flush.
 4. If the saved `clientRevision` is still current, set **Saved**.
 5. Failure / `STALE_REVISION` behavior stays as in #44: keep local text, refresh `baseRevision` from the error payload when present, show **Retry**, do not rehydrate the editor.
 
@@ -119,7 +119,13 @@ Keep one in-flight save per note. Change completion handling:
 
 If the debounce timer fires during flight, `flush` already stores `pending` and returns. After the in-flight save, step 2 writes that snapshot. That is the only automatic immediate follow-up.
 
-Blur, note switch, **Add note**, **Retry**, `visibilitychange` → `hidden`, and `pagehide` still flush. If a save is already in flight, flush updates `pending` to the latest serialize result and waits; it must not start a parallel `saveNote`.
+Blur, note switch, **Add note**, **Retry**, `visibilitychange` → `hidden`, and `pagehide` still flush. If a save is already in flight, `flush` / `enqueue` records the latest serialize result as `pending` and returns immediately. That must not start a parallel `saveNote`.
+
+Await rules:
+
+- **Blur** and **Retry**: recording `pending` is enough. The in-flight completion writes that snapshot.
+- **Hide / `pagehide` / unload**: recording `pending` is enough for the controller, but the latest snapshot must still be written after the in-flight save finishes. Do not start a second keepalive write at the same `baseRevision`. The UI does not need to block on that queued write.
+- **Note switch** and **Add note**: recording `pending` is **not** enough. Await the previous note’s in-flight save and any pending follow-up (`waitForIdle` or equivalent) before mounting the next editor, so a late write cannot race the next note’s load.
 
 ### Editor ownership
 
@@ -163,9 +169,13 @@ Keep the #44 status wait:
 2. `await expect(page.getByTestId("note-save-status")).toHaveText("Saved", { timeout: 10_000 })`.
 3. Reload or assert Turso persistence only after **Saved**, except unload/hide cases.
 
-Debounce is 650 ms. For overlap tests, wait until status is `Saving...` after the first pause (`timeout: 10_000`), then type the suffix immediately. Do **not** wait for **Saved** before the suffix. After the suffix, assert editor text **during** typing, then wait for **Saved**.
+Debounce is 650 ms. For overlap tests, delay save POSTs first, wait until status is `Saving...` after the first pause (`timeout: 10_000`), then type the suffix immediately. Do **not** wait for **Saved** before the suffix. After the suffix, assert editor text **during** typing, then wait for **Saved**.
 
-To make the in-flight window reliable, delay `saveNote` in Playwright by intercepting `POST` `/list` requests whose body contains both `clientRevision` and `baseRevision`, and continue them after ~1000–1500 ms. Do not delay `createNote` / `getNote` / tree actions. A dedicated delay hook is optional; route delay is enough if the matcher stays save-only.
+Local Turso saves often finish in tens of milliseconds. Without a delay, `toHaveText("Saving...")` can observe the status after the first save has already completed, and the overlap/hide scenarios can pass on the current bug. **T49-overlap, T49-net, T49-delay, and T49-hide must all delay `saveNote`.** Intercept `POST` `/list` requests whose body contains both `clientRevision` and `baseRevision`, and continue them after ~1000–1500 ms. Do not delay `createNote` / `getNote` / tree actions. A dedicated delay hook is optional; route delay is enough if the matcher stays save-only.
+
+When the suffix is typed or the tab is hidden, assert the first save is still in flight: `note-save-status` is still `Saving...`, **or** the delayed save route has not yet been continued. If that assertion fails, the scenario did not cover overlap.
+
+T49-net suffix typing must use `delay: 0` and must finish in less than `SAVE_DEBOUNCE_MS` (650 ms). A slow suffix can let the debounce timer fire during the delayed flight, store `pending`, and start the follow-up write before typing ends.
 
 Count saves the same way as T44-net: start the counter after the editor is idle; identify save POSTs by `clientRevision` + `baseRevision`, not by every `/list` action.
 
@@ -173,17 +183,17 @@ Count saves the same way as T44-net: start the counter after the editor is idle;
 
 | ID | Scenario | Steps | Expected |
 |----|----------|-------|----------|
-| T49-overlap | Type during in-flight save | Create/open a note; wait idle; stamp `.bn-editor` with `data-t49-mount`; type a unique first sentence; wait until status is `Saving...`; immediately type a unique suffix; poll editor text while typing | Suffix and first sentence stay visible on every poll; caret/focus remain in the editor; mount stamp survives; text never shrinks or drops the suffix |
-| T49-net | No save storm during overlap | Same overlap, with save POSTs delayed ~1200 ms; count save POSTs from first `Saving...` until suffix typing ends | Save POST count stays 1 during the typing burst; after idle + **Saved**, at most one follow-up save; reload shows first sentence + suffix |
-| T49-delay | Slow save does not clobber | Delay save POSTs; type suffix while `Saving...`; keep polling until the delayed response returns and the follow-up save completes | No remount, no text rollback, final **Saved** document is the latest local text |
-| T49-hide | Hide flushes latest edits | Type; wait `Saving...`; type suffix; dispatch `visibilitychange` with `document.visibilityState = "hidden"` (or equivalent Playwright hide); restore visible; wait **Saved**; reload | Reloaded editor contains the suffix |
+| T49-overlap | Type during in-flight save | Delay save POSTs ~1200 ms. Create/open a note; wait idle; stamp `.bn-editor` with `data-t49-mount`; type a unique first sentence; wait until status is `Saving...`; assert the delayed save is still pending; immediately type a unique suffix; poll editor text while typing | First save still in flight when the suffix starts. Suffix and first sentence stay visible on every poll. Caret stays at the end of the typed text. Focus stays in `.bn-editor`. Mount stamp survives. Text never shrinks or drops the suffix |
+| T49-net | No save storm during overlap | Same overlap with save POSTs delayed ~1200 ms. Type the suffix with `delay: 0` and finish before 650 ms. Count save POSTs from first `Saving...` until suffix typing ends | First save still in flight when the suffix starts. Save POST count stays 1 during the typing burst. After idle + **Saved**, at most one follow-up save. Reload shows first sentence + suffix |
+| T49-delay | Slow save does not clobber | Delay save POSTs ~1200 ms; wait `Saving...`; assert the delayed save is still pending; type suffix; keep polling until the delayed response returns and the follow-up save completes | No remount, no text rollback, caret stays at the end of the typed text, final **Saved** document is the latest local text |
+| T49-hide | Hide flushes latest edits | Delay save POSTs ~1200 ms. Type first sentence; wait `Saving...`; assert the delayed save is still pending; type suffix; hide the tab (`visibilitychange` / `document.visibilityState = "hidden"` or equivalent) while that save is still in flight; restore visible; wait **Saved**; reload | Hide happens during the in-flight save. Reloaded editor contains the first sentence and the suffix |
 | T49-queue | Flush during flight writes latest once | Unit or e2e: start save; type; blur or let debounce fire during flight | Only one save in flight; after completion the pending latest snapshot is written with the advanced `baseRevision` |
 | T44-* | Existing autosave suite | Keep current T44 and notes tests | Still pass with the new queue policy |
 
 **Unit tests** (`pnpm test`), not Playwright:
 
 - `onUserChange` during an in-flight save does **not** start a second save when the first save resolves, unless `flush` ran during flight.
-- After that completion, status is dirty/`Unsaved changes` equivalent, `baseRevision` advanced, and a later timer/`flush` writes the latest serialize result with the new `baseRevision`.
+- After that completion, status leaves `saving` and becomes `dirty` (`Unsaved changes`), `baseRevision` advanced, and a later timer/`flush` writes the latest serialize result with the new `baseRevision`. This still holds if serialize is unavailable.
 - `flush` during flight still queues one pending snapshot; completion writes it immediately.
 - Existing revision tests that currently expect an automatic second save after a bare `onUserChange` during flight must advance timers or call `flush` instead of assuming an immediate follow-up. `waitForIdle` must not hang: dirty-but-not-in-flight is idle for waiters, or the test flushes explicitly.
 - Hydration still does not enqueue a save. Deleted ids still ignore late saves. `STALE_REVISION` still refreshes `baseRevision` without applying body fields.
